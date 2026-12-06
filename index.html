@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#14192b">
+  <meta name="description" content="金铲铲之战阵容收集与编辑工具：真实赛季图鉴、4×7 六边形棋盘、装备与转职纹章、自动羁绊计算、本地存档与 JSON 导入导出。">
+  <title>金铲铲 · 阵容工坊</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2314192b'/%3E%3Cpolygon points='32,6 56,20 56,46 32,60 8,46 8,20' fill='%23e2b76b'/%3E%3Ctext x='32' y='43' font-size='27' text-anchor='middle' fill='%2314192b' font-family='sans-serif' font-weight='bold'%3E%E9%93%B2%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="boot-message" class="boot-message">
+    <div class="boot-hex">铲</div>
+    <h2>正在加载阵容工坊…</h2>
+    <p>首次加载需要从 CDN 读取 Vue 3</p>
+  </div>
+
+  <div id="app" v-cloak>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark"><span>铲</span></div>
+          <div class="brand-text">
+            <h1>金铲铲 · 阵容工坊</h1>
+            <p>赛季图鉴 · 阵容编辑 · 羁绊自动计算</p>
+          </div>
+        </div>
+        <div class="top-actions">
+          <button class="btn ghost" @click="openManage('export')">数据管理</button>
+          <button class="btn ghost" @click="triggerImport">导入</button>
+          <button class="btn primary" @click="exportJson">导出 JSON</button>
+        </div>
+      </header>
+
+      <!-- ═══════════════════════════ 首页 ═══════════════════════════ -->
+      <main v-if="view === 'home'" class="home-view">
+        <section class="hero">
+          <div class="hero-copy">
+            <span class="eyebrow">GOLDEN SPATULA · COMP LAB</span>
+            <h2>把每一套吃分阵容，<br>收进你的棋盘。</h2>
+            <p>真实官方赛季数据、完整弈子图鉴、转职纹章与装备，羁绊人数和激活档位实时计算。</p>
+          </div>
+          <div class="hero-stats">
+            <div><strong>{{ data.seasons.length }}</strong><span>赛季</span></div>
+            <div><strong>{{ totalComps }}</strong><span>阵容</span></div>
+            <div><strong>{{ season.champions.length }}</strong><span>当前弈子</span></div>
+          </div>
+        </section>
+
+        <section class="season-bar" aria-label="赛季切换">
+          <button
+            v-for="s in data.seasons"
+            :key="s.id"
+            class="season-tab"
+            :class="{ active: s.id === activeSeasonId }"
+            :title="s.subtitle || s.name"
+            @click="selectSeason(s.id)"
+          >
+            <span class="season-tag">{{ s.tag }}</span>
+            <span class="season-name">{{ s.name }}</span>
+            <span class="season-count">{{ s.comps.length }}</span>
+          </button>
+          <button class="season-tab season-add" @click="openSeasonModal">＋ 新增赛季</button>
+        </section>
+
+        <section class="list-toolbar">
+          <label class="search-box">
+            <span class="search-icon">⌕</span>
+            <input v-model.trim="compSearch" placeholder="搜索阵容名称 / 弈子关键词（如：卡莎、虚空）">
+            <button v-if="compSearch" class="clear-btn" aria-label="清空搜索" @click="compSearch = ''">×</button>
+          </label>
+          <div class="toolbar-actions">
+            <span class="result-count">{{ displayComps.length }} 套阵容</span>
+            <button class="btn primary" @click="createComp">＋ 新建阵容</button>
+          </div>
+        </section>
+
+        <section v-if="displayComps.length" class="comp-grid">
+          <article v-for="entry in displayComps" :key="entry.comp.id" class="comp-card" @click="openComp(entry.comp.id)">
+            <div class="comp-card-top">
+              <div class="comp-title-wrap">
+                <span class="comp-season">{{ season.tag }}</span>
+                <h3>{{ entry.comp.name }}</h3>
+                <p v-if="entry.comp.description" class="comp-desc">{{ entry.comp.description }}</p>
+              </div>
+              <div class="card-actions" @click.stop>
+                <button class="icon-btn" title="复制阵容" aria-label="复制阵容" @click="duplicateComp(entry.comp)">⧉</button>
+                <button class="icon-btn danger" title="删除阵容" aria-label="删除阵容" @click="askDeleteComp(entry.comp)">✕</button>
+              </div>
+            </div>
+
+            <div class="comp-units">
+              <div
+                v-for="(u, i) in entry.units"
+                :key="entry.comp.id + '-' + i"
+                class="mini-unit"
+                :style="{ '--cost': costColor(u.champ.cost) }"
+                :title="u.champ.name + (u.champ.traits.length ? ' · ' + u.champ.traits.join(' / ') : '')"
+              >
+                <div class="mini-avatar">
+                  <smart-img kind="champ" :src="u.champ.avatar" :name="u.champ.name" :cost="u.champ.cost"></smart-img>
+                  <span class="mini-stars">{{ '★'.repeat(u.unit.star) }}</span>
+                  <div v-if="u.items.length" class="mini-items">
+                    <span v-for="(it, j) in u.items" :key="it.id + '-' + j" class="mini-item" :title="it.name">
+                      <smart-img kind="item" :src="it.icon" :name="it.name" :cost="u.champ.cost"></smart-img>
+                    </span>
+                  </div>
+                </div>
+                <span class="mini-cost">{{ u.champ.cost }}</span>
+              </div>
+              <div v-if="!entry.units.length" class="empty-mini">还没有放置弈子</div>
+            </div>
+
+            <div v-if="entry.traits.length" class="trait-tags">
+              <span
+                v-for="t in entry.traits.slice(0, 8)"
+                :key="t.name"
+                class="trait-tag"
+                :class="'tier-' + t.style"
+                :title="traitTitle(t)"
+              ><b>{{ t.count }}</b>{{ t.name }}</span>
+            </div>
+
+            <div class="comp-card-foot">
+              <span>{{ entry.units.length }} 名弈子 · {{ entry.activeTraits }} 个激活羁绊</span>
+              <span class="open-hint">查看 / 编辑 →</span>
+            </div>
+          </article>
+        </section>
+
+        <section v-else class="panel empty-state home-empty">
+          <div class="empty-glyph">◇</div>
+          <template v-if="compSearch">
+            <h3>没有找到匹配的阵容</h3>
+            <p>试试搜索弈子名（如「卡莎」）或羁绊关键词（如「虚空」）。</p>
+            <button class="btn ghost" @click="compSearch = ''">清空搜索</button>
+          </template>
+          <template v-else>
+            <h3>{{ season.tag }} · {{ season.name }} 还没有阵容</h3>
+            <p>从图鉴拖入弈子，自动计算羁绊，保存后会显示在这里。</p>
+            <button class="btn primary" @click="createComp">＋ 新建第一套阵容</button>
+          </template>
+        </section>
+      </main>
+
+      <!-- ═══════════════════════════ 阵容详情 / 编辑 ═══════════════════════════ -->
+      <main v-else-if="comp" class="detail-view">
+        <div class="detail-top">
+          <button class="btn ghost back-btn" @click="backHome">← 返回列表</button>
+          <div class="comp-title-bar">
+            <span class="season-tag">{{ season.tag }}</span>
+            <input
+              ref="nameInput"
+              v-model.trim="comp.name"
+              class="comp-name-input"
+              :readonly="!editMode"
+              maxlength="40"
+              aria-label="阵容名称"
+              @change="touchComp"
+            >
+            <span class="mode-pill" :class="{ editing: editMode }">{{ editMode ? '编辑模式' : '浏览模式' }}</span>
+          </div>
+          <div class="detail-actions">
+            <button class="btn ghost" @click="exportJson">导出</button>
+            <button class="btn" :class="editMode ? 'primary' : 'gold-outline'" @click="toggleEdit">
+              {{ editMode ? '完成编辑' : '进入编辑' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="detail-grid" :class="{ 'browse-mode': !editMode }">
+          <section class="panel board-panel">
+            <div class="panel-head">
+              <div>
+                <h2>阵容棋盘</h2>
+                <p>4 × 7 错位六边形 · {{ editMode ? '点击图鉴或拖拽放置' : '浏览模式' }}</p>
+              </div>
+              <div class="cost-legend" aria-label="费用颜色">
+                <span v-for="c in [1, 2, 3, 4, 5]" :key="c" :style="{ '--cost': costColor(c) }"><i></i>{{ c }}费</span>
+              </div>
+            </div>
+
+            <div class="board-wrap">
+              <div class="board">
+                <div
+                  v-for="cell in boardCells"
+                  :key="cell.slot"
+                  class="board-cell"
+                  :class="{ 'drag-over': dragOverSlot === cell.slot, 'move-target': moveFromSlot !== null }"
+                  :style="cell.style"
+                  @click="onCellClick(cell.slot)"
+                  @dragover.prevent="onCellDragOver(cell.slot)"
+                  @dragenter.prevent="onCellDragOver(cell.slot)"
+                  @dragleave="onCellDragLeave(cell.slot)"
+                  @drop.prevent="onCellDrop($event, cell.slot)"
+                >
+                  <template v-if="cellUnit(cell.slot)">
+                    <div
+                      class="unit-piece"
+                      :class="{ selected: selectedSlot === cell.slot, dragging: draggingSlot === cell.slot }"
+                      :style="{ '--cost': costColor(cellChamp(cell.slot).cost) }"
+                      :draggable="editMode"
+                      :title="unitTitle(cell.slot)"
+                      @dragstart="onUnitDragStart($event, cell.slot)"
+                      @dragend="onUnitDragEnd"
+                    >
+                      <div class="hex-outer">
+                        <div class="hex-inner">
+                          <smart-img
+                            class="unit-img"
+                            kind="champ"
+                            :src="cellChamp(cell.slot).avatar"
+                            :name="cellChamp(cell.slot).name"
+                            :cost="cellChamp(cell.slot).cost"
+                          ></smart-img>
+                          <span class="unit-shade"></span>
+                          <span class="unit-stars" :class="'star-' + cellUnit(cell.slot).star">{{ '★'.repeat(cellUnit(cell.slot).star) }}</span>
+                          <div class="unit-items">
+                            <button
+                              v-for="(itemId, idx) in cellUnit(cell.slot).items"
+                              :key="itemId + '-' + idx"
+                              class="unit-item"
+                              :title="itemName(itemId) + (editMode ? '（点击卸下）' : '')"
+                              @click.stop="unequip(cell.slot, idx)"
+                            >
+                              <smart-img kind="item" :src="itemIcon(itemId)" :name="itemName(itemId)" :cost="cellChamp(cell.slot).cost"></smart-img>
+                            </button>
+                            <template v-for="n in emptyItemSlots(cellUnit(cell.slot))" :key="'empty-item-' + n">
+                              <span v-if="editMode" class="unit-item empty"></span>
+                            </template>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <div class="empty-hex" :class="{ 'placement-target': selectedSlot === cell.slot }">
+                      <div class="empty-hex-inner"><span v-if="editMode">+</span></div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </div>
+
+            <div class="board-hint">
+              <span v-if="editMode">拖拽棋子移动 / 交换；点击已装装备卸下；选中棋子后从装备库点上装。</span>
+              <span v-else>点击棋子查看信息；进入编辑模式后可拖拽、升星与换装。</span>
+              <span v-if="moveFromSlot !== null" class="move-banner">移动模式：点击目标格 · <button class="link-btn" @click="cancelMove">取消</button></span>
+            </div>
+
+            <div class="quickbar" v-if="selectedSlot !== null">
+              <template v-if="selectedUnit">
+                <div class="quick-unit" :style="{ '--cost': costColor(selectedUnit.champ.cost) }">
+                  <div class="quick-avatar">
+                    <smart-img kind="champ" :src="selectedUnit.champ.avatar" :name="selectedUnit.champ.name" :cost="selectedUnit.champ.cost"></smart-img>
+                  </div>
+                  <div class="quick-meta">
+                    <strong>{{ selectedUnit.champ.name }}</strong>
+                    <span>{{ selectedUnit.unit.star }} 星 · {{ selectedUnit.champ.traits.join(' / ') }}</span>
+                  </div>
+                </div>
+                <div v-if="editMode" class="quick-actions">
+                  <button class="btn tiny" @click="changeStar(1)">升星 ▲</button>
+                  <button class="btn tiny" @click="changeStar(-1)">降星 ▼</button>
+                  <button class="btn tiny" @click="openItemLibrary">装备</button>
+                  <button class="btn tiny" @click="startMove">{{ moveFromSlot !== null ? '取消移动' : '移动' }}</button>
+                  <button class="btn tiny" :disabled="!selectedUnit.unit.items.length" @click="clearItems">清空装备</button>
+                  <button class="btn tiny danger" @click="removeUnit">移除</button>
+                </div>
+                <div v-else class="quick-info">进入编辑模式后可升星、换装与移动。</div>
+              </template>
+              <template v-else>
+                <div class="quick-unit empty-slot">
+                  <div class="quick-avatar empty-avatar">＋</div>
+                  <div class="quick-meta">
+                    <strong>已选中空格</strong>
+                    <span>{{ editMode ? '点击下方图鉴中的弈子放置到这里' : '进入编辑模式后可放置弈子' }}</span>
+                  </div>
+                </div>
+                <div v-if="editMode" class="quick-actions">
+                  <button class="btn tiny" @click="openChampLibrary">去图鉴</button>
+                  <button class="btn tiny" @click="selectedSlot = null">取消</button>
+                </div>
+              </template>
+            </div>
+
+            <div v-if="selectedUnit && editMode && selectedUnit.unit.items.length" class="quick-equipment">
+              <span class="quick-equipment-label">已装备 · 点击卸下</span>
+              <button
+                v-for="(itemId, idx) in selectedUnit.unit.items"
+                :key="'qe-' + itemId + '-' + idx"
+                class="quick-equipment-item"
+                :title="itemName(itemId)"
+                @click="unequip(selectedSlot, idx)"
+              >
+                <span class="qe-icon">
+                  <smart-img kind="item" :src="itemIcon(itemId)" :name="itemName(itemId)" :cost="4"></smart-img>
+                </span>
+                <span>{{ itemName(itemId) }}</span>
+                <b>×</b>
+              </button>
+            </div>
+
+            <div class="trait-panel">
+              <div class="trait-panel-head">
+                <div>
+                  <h3>羁绊计算</h3>
+                  <p>同名弈子不重复 · 转职纹章自动补羁绊</p>
+                </div>
+                <span class="active-count">{{ activeTraitCount }} 个已激活</span>
+              </div>
+              <div v-if="traits.length" class="trait-list">
+                <div
+                  v-for="t in traits"
+                  :key="t.name"
+                  class="trait-chip"
+                  :class="['tier-' + t.style, { active: t.active }]"
+                  :title="traitTitle(t)"
+                >
+                  <div class="trait-hex" :style="{ '--tc': tierColor(t.style) }">
+                    <div class="trait-hex-inner">
+                      <smart-img kind="trait" :src="t.icon" :name="t.name" :cost="5"></smart-img>
+                    </div>
+                  </div>
+                  <div class="trait-meta"><b>{{ t.count }}</b><span>{{ t.name }}</span></div>
+                  <div class="trait-bp">{{ t.tiers.map(x => x.minUnits).join('/') }}</div>
+                </div>
+              </div>
+              <div v-else class="trait-empty">放置弈子后，这里会自动统计羁绊人数与激活档位。</div>
+            </div>
+
+            <div v-if="editMode" class="comp-notes">
+              <label for="comp-notes-input">阵容备注</label>
+              <textarea
+                id="comp-notes-input"
+                v-model="comp.description"
+                rows="2"
+                placeholder="例如：8人口成型；卡莎无尽 + 羊刀 + 饮血；注意对位..."
+                @change="touchComp"
+              ></textarea>
+            </div>
+            <div v-else-if="comp.description" class="comp-notes-readonly">{{ comp.description }}</div>
+          </section>
+
+          <aside v-if="editMode" ref="sidePanel" class="side-panel panel">
+            <div class="side-tabs">
+              <button :class="{ active: sideTab === 'champs' }" @click="sideTab = 'champs'">弈子图鉴 <span>{{ filteredChamps.length }}</span></button>
+              <button :class="{ active: sideTab === 'items' }" @click="sideTab = 'items'">装备库 <span>{{ filteredItems.length }}</span></button>
+            </div>
+
+            <template v-if="sideTab === 'champs'">
+              <div class="side-search">
+                <input v-model.trim="champSearch" placeholder="搜索弈子 / 别名 / 羁绊">
+              </div>
+              <div class="cost-filter">
+                <button
+                  v-for="c in [0, 1, 2, 3, 4, 5]"
+                  :key="c"
+                  :class="{ active: champCost === c }"
+                  :style="c ? { '--cost': costColor(c) } : {}"
+                  @click="champCost = c"
+                >{{ c ? c + '费' : '全部' }}</button>
+              </div>
+              <select v-model="champTrait" class="trait-select">
+                <option value="">全部羁绊</option>
+                <option v-for="t in traitOptions" :key="t.name" :value="t.name">{{ t.name }}</option>
+              </select>
+              <div class="champ-grid">
+                <button
+                  v-for="champ in filteredChamps"
+                  :key="champ.id"
+                  class="champ-card"
+                  :style="{ '--cost': costColor(champ.cost) }"
+                  :draggable="editMode"
+                  :title="champ.name + ' · ' + champ.traits.join(' / ')"
+                  @dragstart="onChampDragStart($event, champ)"
+                  @click="pickChamp(champ)"
+                >
+                  <span class="champ-avatar">
+                    <smart-img kind="champ" :src="champ.avatar" :name="champ.name" :cost="champ.cost"></smart-img>
+                  </span>
+                  <span class="champ-name">{{ champ.name }}</span>
+                  <span class="champ-traits">{{ champ.traits.slice(0, 2).join(' · ') }}</span>
+                  <span class="cost-badge">{{ champ.cost }}</span>
+                </button>
+              </div>
+              <div v-if="!filteredChamps.length" class="side-empty">没有匹配的弈子</div>
+              <div class="side-foot">点击弈子放置到选中空格 / 首个空位，也可以直接拖到棋盘。</div>
+            </template>
+
+            <template v-else>
+              <div class="item-tabs">
+                <button :class="{ active: itemType === 'completed' }" @click="itemType = 'completed'">常规成装</button>
+                <button :class="{ active: itemType === 'emblem' }" @click="itemType = 'emblem'">转职纹章</button>
+              </div>
+              <div class="side-search">
+                <input v-model.trim="itemSearch" placeholder="搜索装备 / 羁绊">
+              </div>
+              <div class="item-hint">选中棋盘弈子后点上装，或把装备拖到弈子身上。最多 3 件。</div>
+              <div class="item-grid">
+                <button
+                  v-for="item in filteredItems"
+                  :key="item.id"
+                  class="item-card"
+                  :class="{ emblem: item.type === 'emblem' }"
+                  :draggable="editMode"
+                  :title="item.desc || item.name"
+                  @dragstart="onItemDragStart($event, item)"
+                  @click="pickItem(item)"
+                >
+                  <span class="item-icon">
+                    <smart-img kind="item" :src="item.icon" :name="item.name" :cost="item.type === 'emblem' ? 4 : 3"></smart-img>
+                  </span>
+                  <span class="item-name">{{ item.name }}</span>
+                  <span v-if="item.grantTrait" class="item-grant">+{{ item.grantTrait }}</span>
+                </button>
+              </div>
+              <div v-if="!filteredItems.length" class="side-empty">{{ itemType === 'emblem' ? '该赛季暂未提供转职纹章数据' : '没有匹配的装备' }}</div>
+              <div class="side-foot">纹章会给原本没有该羁绊的弈子 +1 人数；已有该羁绊则不重复计算。</div>
+            </template>
+          </aside>
+
+          <aside v-else class="panel browse-aside">
+            <h3>阵容速览</h3>
+            <div class="browse-stat"><span>上场弈子</span><b>{{ comp.units.length }} / 28</b></div>
+            <div class="browse-stat"><span>激活羁绊</span><b>{{ activeTraitCount }}</b></div>
+            <div class="browse-stat"><span>已装装备</span><b>{{ totalEquipped }}</b></div>
+            <div class="browse-tip">点击棋盘上的弈子查看详情。点击「进入编辑」可调整站位、星级与装备。</div>
+            <button class="btn primary full" @click="toggleEdit">进入编辑</button>
+          </aside>
+        </div>
+      </main>
+
+      <main v-else class="panel empty-state">
+        <h3>阵容不存在</h3>
+        <p>它可能已被删除，返回列表重新选择。</p>
+        <button class="btn primary" @click="backHome">返回列表</button>
+      </main>
+
+      <footer class="app-foot">
+        <span>数据来源：CommunityDragon · 云顶之弈简体中文</span>
+        <span>所有修改实时保存在浏览器 localStorage</span>
+      </footer>
+    </div>
+
+    <!-- Toast -->
+    <div v-if="toast" class="toast" :class="'toast-' + toast.type">{{ toast.text }}</div>
+
+    <!-- 弹窗 -->
+    <div v-if="modal" class="modal-backdrop" @click.self="closeModal">
+      <div v-if="modal.type === 'manage'" class="modal manage-modal">
+        <div class="modal-head">
+          <div>
+            <span class="eyebrow">DATA CONTROL</span>
+            <h2>数据 / 图鉴管理</h2>
+          </div>
+          <button class="icon-btn" aria-label="关闭" @click="closeModal">✕</button>
+        </div>
+
+        <div class="modal-tabs">
+          <button :class="{ active: manageTab === 'export' }" @click="manageTab = 'export'">导出备份</button>
+          <button :class="{ active: manageTab === 'import' }" @click="manageTab = 'import'">导入 / 粘贴</button>
+          <button :class="{ active: manageTab === 'season' }" @click="manageTab = 'season'">新增赛季</button>
+        </div>
+
+        <template v-if="manageTab === 'export'">
+          <p class="modal-note">当前数据包含 <b>{{ data.seasons.length }}</b> 个赛季、<b>{{ totalComps }}</b> 套阵容。导出后可直接覆盖仓库里的 <code>data/defaultData.js</code>，推送 GitHub Pages 即完成全网同步。</p>
+          <div class="stat-row">
+            <div><b>{{ data.seasons.length }}</b><span>赛季</span></div>
+            <div><b>{{ totalComps }}</b><span>阵容</span></div>
+            <div><b>{{ totalChampions }}</b><span>弈子</span></div>
+            <div><b>{{ data.generatedAt.slice(0, 10) }}</b><span>数据日期</span></div>
+          </div>
+          <div class="modal-actions">
+            <button class="btn ghost" @click="loadExportText">在文本框中查看</button>
+            <button class="btn ghost" @click="copyCurrentJson">复制 JSON</button>
+            <button class="btn ghost" @click="downloadJson">下载 JSON</button>
+            <button class="btn primary" @click="downloadDefaultJs">下载 defaultData.js</button>
+          </div>
+          <textarea v-if="showExportText" class="code-area" readonly :value="exportText"></textarea>
+          <div class="danger-zone">
+            <div>
+              <b>恢复初始数据</b>
+              <span>丢弃浏览器中的全部修改，重新读取 data/defaultData.js。</span>
+            </div>
+            <button class="btn danger" @click="askReset">重置为默认数据</button>
+          </div>
+        </template>
+
+        <template v-else-if="manageTab === 'import'">
+          <p class="modal-note">支持粘贴全量 JSON、<code>defaultData.js</code> 全文，或单个赛季对象。导入前建议先导出一份备份。</p>
+          <textarea v-model="importText" class="code-area" placeholder="在此粘贴 JSON …&#10;&#10;也可以点击下方「选择文件」读取 .json / .js 备份。"></textarea>
+          <div class="modal-actions">
+            <button class="btn ghost" @click="triggerImport">选择文件</button>
+            <button class="btn ghost" @click="applyImport('append')">追加赛季</button>
+            <button class="btn primary" @click="applyImport('replace')">替换全部数据</button>
+          </div>
+          <p class="modal-foot-note">「追加赛季」会保留现有数据；如果赛季 ID 冲突，会自动生成新 ID 并加上「（导入）」后缀。</p>
+        </template>
+
+        <template v-else>
+          <p class="modal-note">新建一个空赛季用于自定义图鉴，或直接粘贴一个包含 <code>champions / traits / items</code> 的赛季 JSON。</p>
+          <div class="form-grid">
+            <label>赛季名称<input v-model.trim="seasonForm.name" placeholder="例如：S13 双城之战2"></label>
+            <label>标签<input v-model.trim="seasonForm.tag" placeholder="例如：S13"></label>
+          </div>
+          <textarea v-model="seasonForm.json" class="code-area" placeholder="可选：粘贴单个赛季 JSON，或完整数据 JSON"></textarea>
+          <div class="modal-actions">
+            <button class="btn ghost" @click="resetSeasonForm">清空</button>
+            <button class="btn primary" @click="saveSeason">添加赛季</button>
+          </div>
+        </template>
+      </div>
+
+      <div v-else-if="modal.type === 'confirm'" class="modal confirm-modal">
+        <div class="confirm-mark">!</div>
+        <h2>{{ modal.title }}</h2>
+        <p>{{ modal.message }}</p>
+        <div class="modal-actions">
+          <button class="btn ghost" @click="closeModal">取消</button>
+          <button class="btn danger" @click="runConfirm">{{ modal.confirmText || '确认' }}</button>
+        </div>
+      </div>
+    </div>
+
+    <input ref="fileInput" type="file" accept=".json,.js,application/json,text/javascript" class="hidden-file" @change="onFilePicked">
+  </div>
+
+  <script src="./data/defaultData.js"></script>
+  <script src="./engine.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
+  <script>
+    if (!window.Vue) {
+      document.write('<script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"><\/script>');
+    }
+  </script>
+  <script src="./app.js"></script>
+</body>
+</html>
