@@ -817,10 +817,10 @@ function seasonMeta(number, sourceVersion, isLatest, isPrevious) {
   let name;
   let subtitle;
   if (isLatest) {
-    name = '最新赛季';
+    name = '云顶最新';
     subtitle = '云顶之弈 · 最新官方数据';
   } else if (isPrevious) {
-    name = '上一赛季';
+    name = '云顶上一赛季';
     subtitle = '云顶之弈 · 上一赛季官方数据';
   } else {
     name = known || `第 ${number} 赛季`;

@@ -1,12 +1,12 @@
 /* 金铲铲 · 阵容工坊 — 自动生成数据
- * 生成时间：2026/12/6 09:28:56
+ * 生成时间：2026/12/6 09:31:15
  * 数据来源：CommunityDragon（云顶之弈简体中文）
  * 重新同步：node scripts/fetch_seasons.mjs
  */
 window.DEFAULT_DATA = {
   "format": "jcc-comp-data",
   "version": 1,
-  "generatedAt": "2026-12-06T01:28:56.536Z",
+  "generatedAt": "2026-12-06T01:31:15.716Z",
   "defaultSeasonId": "s1-spacetime",
   "source": {
     "name": "CommunityDragon",
@@ -1793,8 +1793,8 @@ window.DEFAULT_DATA = {
               ]
             }
           ],
-          "createdAt": "2026-12-06T01:28:56.535Z",
-          "updatedAt": "2026-12-06T01:28:56.535Z"
+          "createdAt": "2026-12-06T01:31:15.715Z",
+          "updatedAt": "2026-12-06T01:31:15.715Z"
         }
       ]
     },
@@ -4331,7 +4331,7 @@ window.DEFAULT_DATA = {
     {
       "id": "s18",
       "tag": "S18",
-      "name": "最新赛季",
+      "name": "云顶最新",
       "subtitle": "云顶之弈 · 最新官方数据",
       "sourceVersion": "latest",
       "source": "communitydragon",
@@ -6309,7 +6309,7 @@ window.DEFAULT_DATA = {
     {
       "id": "s17",
       "tag": "S17",
-      "name": "上一赛季",
+      "name": "云顶上一赛季",
       "subtitle": "云顶之弈 · 上一赛季官方数据",
       "sourceVersion": "latest",
       "source": "communitydragon",
