@@ -2,12 +2,14 @@
 
 一个**零构建、纯静态**的金铲铲之战 / 云顶之弈阵容收集与编辑工具。打开网页即可使用，直接推送到 GitHub Pages 即可上线。
 
-- 真实官方赛季数据：S18 最新赛季、S17 上一赛季、S12 魔法大乱斗、S11 画之灵、S10 强音争霸
+- 真实官方赛季数据：**S19 棱彩音乐盛典**（金铲铲官方资料库）、S18 最新赛季、S17 上一赛季、S12 魔法大乱斗、S11 画之灵、S10 强音争霸
 - 金铲铲经典示例：S1 时空裂痕「虚空斗刺」
-- 真实弈子头像、羁绊图标与装备图标（CommunityDragon）
+- 真实弈子头像、羁绊图标与装备图标（金铲铲官方 + CommunityDragon）
+- 支持 1–7 费（S19 的 7 费音乐总监 / 纳什男爵等）
 - 4 × 7 错位尖顶六边形棋盘、拖拽换位、升星、装备 / 转职纹章
 - 自动羁绊计算：同名弈子去重、纹章补羁绊、多档位匹配
-- localStorage 实时存档、全量 JSON 导入导出、重置默认数据
+- localStorage 实时存档；`defaultData.js` 更新后自动合并新赛季 / 新图鉴，同时保留本地阵容
+- 全量 JSON 导入导出、重置默认数据
 - 桌面端与移动端触控操作，图片加载失败自动降级为 SVG 文字徽章
 
 ---
@@ -79,27 +81,44 @@ npx serve .
 node scripts/fetch_seasons.mjs
 ```
 
+> **关于 S19 / 数据源编号**：CommunityDragon 的 `latest` 与 `pbe` 在本次同步时，`setData` 最高仍是 `TFTSet18`（没有 Set19）。国服当前「棱彩音乐盛典」在**金铲铲官方资料库**中标记为 `Mode19 / season S20`、`setid 19`、`19.19.1-S20`。脚本会自动读取官方 `basicConfig.js` 与 `JCCFrameworkChina`，把它作为 **S19 棱彩音乐盛典** 写入，不依赖硬编码的赛季编号。
+
 脚本会：
 
-1. 拉取最新数据：`https://raw.communitydragon.org/latest/cdragon/tft/zh_cn.json`
-2. 拉取历史赛季快照：
+1. 同时拉取 CommunityDragon 的 `latest` 与 `pbe`：
+   - `https://raw.communitydragon.org/latest/cdragon/tft/zh_cn.json`
+   - `https://raw.communitydragon.org/pbe/cdragon/tft/zh_cn.json`
+   - 自动识别两者中编号最高的标准赛季（默认保留最新 + 上一赛季），不再硬编码“最新是第几赛季”
+2. 拉取金铲铲官方最新赛季：
+   - `https://jcc.qq.com/data-js/basicConfig.js` 识别当前 `mode / season / 赛季名`
+   - `https://jcc.qq.com/act/JCCFramework/JCCFrameworkChina.umd.js` 调用 `getModeGameData`
+   - 转换为本项目的赛季结构（S19：94 弈子 / 47 羁绊 / 39 成装 + 21 纹章）
+3. 拉取历史赛季快照：
    - S12 魔法大乱斗：`14.17`（失败时自动尝试 `14.16 / 14.18 / 14.15 / 14.19`）
    - S11 画之灵：`14.8`（失败时尝试邻近版本）
    - S10 强音争霸：`14.3`（失败时尝试邻近版本，含 `13.24`）
-3. 拉取 S1 参考头像与羁绊图标：`9.22`
-4. 清洗数据：
-   - 过滤训练假人、召唤物、野怪等非正式弈子，只保留 1–5 费且有羁绊的单位
+4. 拉取 S1 参考头像与羁绊图标：`9.22`
+5. 清洗数据：
+   - 过滤训练假人、召唤物、野怪等非正式弈子，只保留 1–7 费且有羁绊的单位
+   - 同一弈子的重复行自动去重；羁绊不同的同名形态（如 S19 阿卡丽）保留为不同选项
    - 提取羁绊档位 `minUnits` 与风格（青铜 / 白银 / 黄金 / 炫彩 / 独特）
-   - 提取常规成装与转职纹章；纹章优先读取 `associatedTraits`，再回退到「获得【X】羁绊」文本
-   - `.tex` / `.dds` 路径统一转小写、后缀改为 `.png`，拼接为  
+   - 提取常规成装与转职纹章；纹章优先读取 `associatedTraits` / `fetterID`，再回退到「获得【X】羁绊」文本
+   - CommunityDragon 的 `.tex` / `.dds` 路径统一转小写、后缀改为 `.png`，拼接为  
      `https://raw.communitydragon.org/<版本号>/game/<小写路径>`
-5. 生成 `data/defaultData.js` 与 `data/fetch-report.json`
+   - 金铲铲官方数据直接使用其 `game.gtimg.cn` PNG 图标
+6. 生成 `data/defaultData.js` 与 `data/fetch-report.json`
 
 常用参数：
 
 ```bash
-# 只同步最新赛季，跳过历史赛季
+# 打印 latest / pbe 的全部 setData 赛季清单（number / name / mutator / 弈子数）
+node scripts/fetch_seasons.mjs --audit
+
+# 只同步最新赛季（CDragon latest/pbe + 金铲铲官方），跳过历史赛季
 node scripts/fetch_seasons.mjs --no-history
+
+# 跳过金铲铲官方资料库，只使用 CommunityDragon
+node scripts/fetch_seasons.mjs --no-jcc
 
 # 手动指定历史赛季与版本号：赛季编号:版本号
 node scripts/fetch_seasons.mjs --history "10:14.3,11:14.8,12:14.17"
@@ -171,7 +190,14 @@ const HISTORICAL = [
 2. 用它覆盖仓库里的 `data/defaultData.js`
 3. `git add / commit / push`，等待 Pages 更新
 
-> 浏览器里已有旧存档时，页面会优先使用本地存档中的同 ID 赛季，并自动补上 `defaultData.js` 里新增的赛季。如果想强制使用仓库里的最新版本，点「重置为默认数据」或先导出备份再导入。
+> **自动合并规则**：当 `data/defaultData.js` 更新后再次打开页面，脚本会在初始化时把默认数据与 localStorage 合并：
+> - `defaultData.js` 里**新增的赛季**会自动出现（例如这次新增的 S19）；
+> - 同 ID 赛季的**图鉴（弈子 / 羁绊 / 装备）使用最新默认数据**；
+> - 阵容按 ID 合并：默认预设阵容 + 你本地保存的阵容，**本地版本优先**，不会覆盖你已有的阵容；
+> - 你主动删除过的预设阵容会记录在 `deletedCompIds`，更新后不会被重新加回来；
+> - 合并结果会在页面加载后写回 localStorage。
+>
+> 如果想完全回到仓库里的最新默认数据，点「重置为默认数据」即可（会清除本地阵容与删除记录）。
 
 ---
 
@@ -187,11 +213,13 @@ node --check data/defaultData.js
 node scripts/test_engine.mjs
 ```
 
-当前测试应输出 `36 通过 / 0 失败`，并验证 S1 示例的：
+当前测试应输出 `44 通过 / 0 失败`，并验证 S1 示例的：
 
 ```text
 4 虚空 / 4 斗士 / 3 潜行者 / 2 游侠 / 1 机器人 / 1 豪侠
 ```
+
+同步脚本会输出每个赛季的清洗结果；本次 S19 为 **94 弈子 / 47 羁绊 / 39 成装 + 21 转职纹章**，包含 7 费单位。
 
 ---
 
@@ -210,7 +238,10 @@ node scripts/test_engine.mjs
 
 ## 8. 数据来源与说明
 
-- 数据来源：[CommunityDragon](https://raw.communitydragon.org/) 的《云顶之弈》简体中文数据包。
-- 图标通过 CommunityDragon 的静态资源路径转换获得，版权归 Riot Games 所有；本项目仅用于阵容整理与学习交流。
+- [CommunityDragon](https://raw.communitydragon.org/)：《云顶之弈》简体中文数据包（S18 / S17 / S12 / S11 / S10）。
+- 金铲铲官方资料库：`jcc.qq.com/data-js/basicConfig.js` + `JCCFrameworkChina.umd.js`（当前 S19「棱彩音乐盛典」），图标来自 `game.gtimg.cn`。
+- 本次同步时 CDragon 的 `latest` / `pbe` `setData` 最高为 `TFTSet18`，尚未出现 Set19；脚本因此自动读取金铲铲官方资料库作为新赛季兜底。
+- 金铲铲官方的 `Mode19 / S20`、`setid 19`、`19.19.1-S20` 在本项目中显示为 **S19 棱彩音乐盛典**，这是版本编号口径不同导致的差异。
+- 图标版权归 Riot Games / 腾讯所有；本项目仅用于阵容整理与学习交流。
 - S1 时空裂痕为金铲铲经典玩法，羁绊命名按金铲铲习惯处理（如「海盗 → 豪侠」「刺客 → 潜行者」）。
-- 最新数据会随官方版本变化；如果遇到新赛季字段调整，脚本会尽量回退到稳定的成装池并保留旧赛季数据。
+- 最新数据会随官方版本变化；如果遇到新赛季字段调整，脚本会尽量回退到稳定的成装池并保留旧赛季数据。CDragon 更新 Set19 后，重复的赛季会被金铲铲官方数据优先替换。

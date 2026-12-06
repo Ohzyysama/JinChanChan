@@ -177,7 +177,7 @@
                 <p>4 × 7 错位六边形 · {{ editMode ? '点击图鉴或拖拽放置' : '浏览模式' }}</p>
               </div>
               <div class="cost-legend" aria-label="费用颜色">
-                <span v-for="c in [1, 2, 3, 4, 5]" :key="c" :style="{ '--cost': costColor(c) }"><i></i>{{ c }}费</span>
+                <span v-for="c in [1, 2, 3, 4, 5, 6, 7]" :key="c" :style="{ '--cost': costColor(c) }"><i></i>{{ c }}费</span>
               </div>
             </div>
 
@@ -355,7 +355,7 @@
               </div>
               <div class="cost-filter">
                 <button
-                  v-for="c in [0, 1, 2, 3, 4, 5]"
+                  v-for="c in [0, 1, 2, 3, 4, 5, 6, 7]"
                   :key="c"
                   :class="{ active: champCost === c }"
                   :style="c ? { '--cost': costColor(c) } : {}"
@@ -439,7 +439,7 @@
       </main>
 
       <footer class="app-foot">
-        <span>数据来源：CommunityDragon · 云顶之弈简体中文</span>
+        <span>数据来源：金铲铲官方资料库 + CommunityDragon</span>
         <span>所有修改实时保存在浏览器 localStorage</span>
       </footer>
     </div>

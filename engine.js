@@ -14,6 +14,8 @@
     3: '#3b82f6',
     4: '#a855f7',
     5: '#e2b76b',
+    6: '#f0f0f0',
+    7: '#ff5ec4',
   };
 
   const STYLE_LABELS = {

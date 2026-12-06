@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T01:03:28.549Z",
+  "generatedAt": "2026-12-06T01:28:56.536Z",
   "results": [
     {
       "id": "s1-spacetime",
@@ -73,6 +73,21 @@
       "items": 58,
       "completed": 37,
       "emblems": 21
+    },
+    {
+      "id": "s19",
+      "tag": "S19",
+      "name": "棱彩音乐盛典",
+      "version": "19.19.1-S20",
+      "status": "ok",
+      "source": "jcc-official",
+      "mode": 19,
+      "season": 20,
+      "champions": 94,
+      "traits": 47,
+      "items": 60,
+      "completed": 39,
+      "emblems": 21
     }
   ],
   "warnings": [],
@@ -86,6 +101,15 @@
       "traits": 24,
       "items": 61,
       "comps": 1
+    },
+    {
+      "id": "s19",
+      "tag": "S19",
+      "name": "棱彩音乐盛典",
+      "champions": 94,
+      "traits": 47,
+      "items": 60,
+      "comps": 0
     },
     {
       "id": "s18",

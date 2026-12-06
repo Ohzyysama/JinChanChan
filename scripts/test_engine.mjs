@@ -204,5 +204,17 @@ assert('S12 有转职纹章', data.seasons.find((s) => s.id === 's12').items.som
 assert('S10 有转职纹章', data.seasons.find((s) => s.id === 's10').items.some((i) => i.type === 'emblem'));
 assert('S1 示例包含装备', comp.units.some((u) => u.items.length >= 3));
 
+// ── 4. S19 金铲铲官方最新赛季 ─────────────────────────────────────────────
+console.log('\n4) S19 官方最新赛季');
+const s19 = data.seasons.find((s) => s.tag === 'S19');
+assert('存在 S19 棱彩音乐盛典', Boolean(s19) && s19.name === '棱彩音乐盛典');
+assert('S19 有 94 个弈子', s19 && s19.champions.length === 94, s19 && `实际 ${s19.champions.length}`);
+assert('S19 有 47 个羁绊', s19 && s19.traits.length === 47, s19 && `实际 ${s19.traits.length}`);
+assert('S19 有 7 费单位', s19 && s19.champions.some((c) => c.cost === 7));
+assert('S19 有 K/DA 纹章', s19 && s19.items.some((i) => i.type === 'emblem' && i.grantTrait === 'K/DA'));
+assert('S19 阿卡丽保留双形态', s19 && s19.champions.filter((c) => c.name.includes('阿卡丽')).length === 2);
+assert('7 费有独立费用色', engine.costColor(7) !== engine.costColor(5));
+assert('S19 标准成装 + 纹章齐全', s19 && s19.items.filter((i) => i.type === 'completed').length === 39 && s19.items.filter((i) => i.type === 'emblem').length === 21);
+
 console.log(`\n=== 结果：${passed} 通过 / ${failed} 失败 ===\n`);
 if (failed) process.exitCode = 1;

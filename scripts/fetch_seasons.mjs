@@ -8,7 +8,9 @@
  *
  * 用法：
  *   node scripts/fetch_seasons.mjs
+ *   node scripts/fetch_seasons.mjs --audit        # 打印 latest / pbe 的全部 setData
  *   node scripts/fetch_seasons.mjs --no-history   # 只同步最新赛季
+ *   node scripts/fetch_seasons.mjs --no-jcc       # 跳过金铲铲官方资料库
  *   node scripts/fetch_seasons.mjs --history "10:14.3,11:14.8,12:14.17"  # 指定赛季与版本号
  *
  * 输出：
@@ -35,6 +37,11 @@ const HISTORICAL = [
 ];
 const SET1_VERSION = '9.22';
 const SET1_URL = `https://raw.communitydragon.org/${SET1_VERSION}/cdragon/tft/zh_cn.json`;
+
+// 金铲铲官方资料库（当 CommunityDragon 的 cdragon/tft 尚未更新新赛季时使用）
+const JCC_BASIC_CONFIG_URL = 'https://jcc.qq.com/data-js/basicConfig.js';
+const JCC_FRAMEWORK_URL = 'https://jcc.qq.com/act/JCCFramework/JCCFrameworkChina.umd.js';
+const JCC_COST_MAX = 7;
 
 const KNOWN_SET_NAMES = {
   10: '强音争霸',
@@ -197,6 +204,10 @@ const S1_SAMPLE_ITEMS = [
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+function asArray(value) {
+  return Array.isArray(value) ? value : [];
+}
+
 async function fetchJson(url, timeoutMs = 120000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -215,6 +226,24 @@ async function fetchJson(url, timeoutMs = 120000) {
     } catch (err) {
       throw new Error(`JSON 解析失败：${err.message}`);
     }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchText(url, timeoutMs = 120000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'user-agent': 'jcc-comp-workshop/1.0 (+https://github.com/)',
+        accept: 'application/json,text/plain,*/*',
+      },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    return await res.text();
   } finally {
     clearTimeout(timer);
   }
@@ -353,7 +382,7 @@ function processChampions(rawSet, version, seasonId) {
   for (const champ of rawChampions) {
     if (!champ || !champ.name) continue;
     const cost = Number(champ.cost);
-    if (!Number.isFinite(cost) || cost < 1 || cost > 5) continue;
+    if (!Number.isFinite(cost) || cost < 1 || cost > JCC_COST_MAX) continue;
     const name = String(champ.name).trim();
     if (!name || /^tft_/i.test(name)) continue;
     if (/训练假人|目标假人|假人|木桩/.test(name)) continue;
@@ -609,7 +638,7 @@ function buildS1FromOldData(oldSet, standardItems, standardVersion) {
   for (const raw of Array.isArray(oldSet.champions) ? oldSet.champions : []) {
     if (!raw || !raw.name) continue;
     const cost = Number(raw.cost);
-    if (!Number.isFinite(cost) || cost < 1 || cost > 5) continue;
+    if (!Number.isFinite(cost) || cost < 1 || cost > JCC_COST_MAX) continue;
     const title = String(raw.name).trim();
     const name = S1_NAME_MAP[title] || title;
     const rawTraits = Array.isArray(raw.traits) ? raw.traits : [];
@@ -768,22 +797,6 @@ function parseHistoryOverride(argv) {
   return entries;
 }
 
-function pickLatestSets(snapshot, count = 2) {
-  const sets = standardSets(snapshot)
-    .map((set) => ({ set, number: setNumberOf(set) }))
-    .filter((x) => x.number > 0)
-    .sort((a, b) => b.number - a.number);
-  const seen = new Set();
-  const out = [];
-  for (const entry of sets) {
-    if (seen.has(entry.number)) continue;
-    seen.add(entry.number);
-    out.push(entry.set);
-    if (out.length >= count) break;
-  }
-  return out;
-}
-
 function readExistingSeasons() {
   try {
     if (!fs.existsSync(OUT_FILE)) return [];
@@ -822,10 +835,377 @@ function seasonMeta(number, sourceVersion, isLatest, isPrevious) {
   };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 金铲铲官方资料库（JCC）—— 当 CDragon 的 cdragon/tft 落后于国服新赛季时兜底
+// ─────────────────────────────────────────────────────────────────────────────
+
+function jccStyleFromColor(color) {
+  const n = Number(color);
+  if (n === 1) return 1; // 青铜
+  if (n === 2) return 3; // 白银
+  if (n === 3) return 4; // 黄金
+  if (n === 4) return 5; // 炫彩
+  if (n >= 5) return 6; // 独特
+  return 0;
+}
+
+function jccTraitNames(champ) {
+  const names = new Set();
+  for (const group of [champ?.$trait_data, champ?.$race_data, champ?.$job_data]) {
+    for (const trait of asArray(group)) {
+      const name = trait?.name || trait?.$origin_contact_data?.[0]?.name;
+      if (name) names.add(String(name).trim());
+    }
+  }
+  return [...names].filter(Boolean);
+}
+
+async function detectJccLatest() {
+  const text = await withRetry(() => fetchText(JCC_BASIC_CONFIG_URL), 2, 1200);
+  const idMatch = text.match(/var\s+id\s*=\s*['"](Mode(\d+)_S(\d+))['"]/);
+  const modeMatch = text.match(/var\s+mode\s*=\s*['"](\d+)['"]/);
+  const seasonMatch = text.match(/var\s+season\s*=\s*['"]S(\d+)['"]/);
+  const mode = Number(idMatch?.[2] || modeMatch?.[1]);
+  const season = Number(idMatch?.[3] || seasonMatch?.[1]);
+  if (!mode || !season) throw new Error('无法从 basicConfig.js 识别当前金铲铲模式 / 赛季');
+  const id = idMatch?.[1] || `Mode${mode}_S${season}`;
+  const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const nameMatch = text.match(new RegExp(`id:\\s*["']${escapedId}["'][\\s\\S]{0,900}?name:\\s*["']([^"']+)["']`));
+  return {
+    id,
+    mode,
+    season,
+    name: nameMatch?.[1] || '最新赛季',
+  };
+}
+
+let jccFrameworkApi = null;
+
+async function loadJccFramework() {
+  if (jccFrameworkApi) return jccFrameworkApi;
+  const code = await withRetry(() => fetchText(JCC_FRAMEWORK_URL, 180000), 2, 1500);
+  const noop = () => {};
+  const store = new Map();
+  const windowStub = {
+    location: { href: 'https://jcc.qq.com/', protocol: 'https:', host: 'jcc.qq.com' },
+    navigator: { userAgent: 'jcc-comp-workshop/1.0' },
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    fetch,
+    localStorage: {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => store.set(key, String(value)),
+      removeItem: (key) => store.delete(key),
+    },
+    sessionStorage: {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => store.set(key, String(value)),
+      removeItem: (key) => store.delete(key),
+    },
+  };
+  const documentStub = {
+    cookie: '',
+    createElement: () => ({ style: {}, setAttribute: noop, appendChild: noop, remove: noop }),
+    head: { appendChild: noop },
+    body: { appendChild: noop },
+    addEventListener: noop,
+    removeEventListener: noop,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: () => null,
+    documentElement: { style: {} },
+  };
+  const sandbox = {
+    window: windowStub,
+    document: documentStub,
+    navigator: { userAgent: 'jcc-comp-workshop/1.0' },
+    location: windowStub.location,
+    console: { log: noop, warn: noop, error: noop, info: noop, debug: noop },
+    fetch,
+    URL,
+    URLSearchParams,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    atob: globalThis.atob,
+    btoa: globalThis.btoa,
+    module: { exports: {} },
+    exports: {},
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  sandbox.window.fetch = fetch;
+  sandbox.window.console = sandbox.console;
+  vm.runInNewContext(code, sandbox, { timeout: 30000 });
+  const api = sandbox.module?.exports || sandbox.window?.JCCFrameworkChina || sandbox.JCCFrameworkChina;
+  if (!api || typeof api.getModeLib !== 'function') {
+    throw new Error('JCCFrameworkChina 加载失败（未找到 getModeLib）');
+  }
+  jccFrameworkApi = api;
+  return api;
+}
+
+function processJccTraits(rawTraits, usedNames) {
+  const usedIds = new Set();
+  const byName = new Map();
+
+  for (const raw of asArray(rawTraits)) {
+    if (!raw || !raw.name) continue;
+    const name = String(raw.name).trim();
+    if (!name || !usedNames.has(name)) continue;
+    const levels = asArray(raw.level_list).length
+      ? raw.level_list
+      : asArray(raw.$origin_contact_data);
+    const tiers = assignTierStyles(
+      levels
+        .map((level) => ({
+          minUnits: Number(level.count != null ? level.count : level.num),
+          style: jccStyleFromColor(level.color),
+        }))
+        .filter((tier) => tier.minUnits > 0)
+    );
+    const next = {
+      id: makeId('jcc-trait', raw.$key_id || raw.id || name, usedIds),
+      name,
+      icon: String(raw.picture || ''),
+      desc: cleanText(raw.prefix || raw.realDesc || raw.desc2 || '', 220),
+      tiers: tiers.length ? tiers : [{ minUnits: 1, style: 6 }],
+    };
+    if (!byName.has(name)) {
+      byName.set(name, next);
+    } else {
+      const prev = byName.get(name);
+      if ((next.tiers?.length || 0) > (prev.tiers?.length || 0)) {
+        prev.tiers = next.tiers;
+        if (!prev.icon && next.icon) prev.icon = next.icon;
+        if (!prev.desc && next.desc) prev.desc = next.desc;
+      }
+    }
+  }
+
+  for (const name of usedNames) {
+    if (byName.has(name)) continue;
+    byName.set(name, {
+      id: makeId('jcc-trait', name, usedIds),
+      name,
+      icon: '',
+      desc: '',
+      tiers: [{ minUnits: 1, style: 6 }],
+    });
+  }
+
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+}
+
+function processJccChampions(rawChess, seasonId) {
+  const unique = [];
+  const seen = new Set();
+  for (const raw of asArray(rawChess)) {
+    if (!raw || raw.$chess_type !== 'hero') continue;
+    const name = String(raw.name || '').trim();
+    const cost = Number(raw.price);
+    if (!name || !Number.isFinite(cost) || cost < 1 || cost > JCC_COST_MAX) continue;
+    const traits = jccTraitNames(raw);
+    if (!traits.length) continue;
+    const signature = `${name}|${cost}|${traits.slice().sort().join(',')}`;
+    if (seen.has(signature)) continue;
+    seen.add(signature);
+    unique.push({ raw, name, cost, traits });
+  }
+
+  const byName = new Map();
+  for (const item of unique) {
+    if (!byName.has(item.name)) byName.set(item.name, []);
+    byName.get(item.name).push(item);
+  }
+
+  // 同名但羁绊不同的条目（例如 S19 的阿卡丽 K/DA / 真实伤害）保留为不同形态
+  for (const [name, group] of byName) {
+    if (group.length === 1) {
+      group[0].displayName = name;
+      continue;
+    }
+    let common = new Set(group[0].traits);
+    for (const item of group.slice(1)) {
+      common = new Set([...common].filter((trait) => item.traits.includes(trait)));
+    }
+    group.forEach((item, index) => {
+      const distinct = item.traits.find((trait) => !common.has(trait)) || `形态${index + 1}`;
+      item.displayName = `${name}（${distinct}）`;
+    });
+  }
+
+  const usedIds = new Set();
+  const champions = unique.map((item) => {
+    const raw = item.raw;
+    const id = makeId(`s${seasonId}`, `${item.name}-${raw.$key_id || raw.id || ''}`, usedIds);
+    return {
+      id,
+      name: item.displayName,
+      cost: item.cost,
+      traits: item.traits,
+      avatar: String(raw.picture || raw.picture_small || ''),
+      aliases: [...new Set([
+        item.name,
+        item.displayName,
+        ...(COMMON_ALIASES[item.name] || []),
+      ].filter(Boolean))],
+    };
+  });
+
+  champions.sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+  return champions;
+}
+
+function processJccItems(rawEquip, rawTraits, traits) {
+  const traitNames = new Set(traits.map((trait) => trait.name));
+  const traitKeyToName = new Map();
+  for (const raw of asArray(rawTraits)) {
+    if (!raw || !raw.name) continue;
+    for (const key of [raw.$key_id, raw.id, raw.checkId]) {
+      if (key != null) traitKeyToName.set(String(key), String(raw.name));
+    }
+  }
+
+  const usedIds = new Set();
+  const seenCompleted = new Set();
+  const seenEmblem = new Set();
+  const items = [];
+
+  for (const raw of asArray(rawEquip)) {
+    if (!raw || !raw.name) continue;
+    const name = String(raw.name).trim();
+    const icon = String(raw.picture || '');
+    const desc = cleanText([raw.basicDesc, raw.desc].filter(Boolean).join(' '), 140);
+
+    if (raw.type === '成型装备') {
+      if (seenCompleted.has(name)) continue;
+      seenCompleted.add(name);
+      items.push({
+        id: makeId('jcc-item', raw.id || name, usedIds),
+        name,
+        icon,
+        type: 'completed',
+        grantTrait: null,
+        desc,
+      });
+      continue;
+    }
+
+    if (raw.type === '转职纹章') {
+      let grantTrait = traitKeyToName.get(String(raw.fetterID || '')) || '';
+      if (!grantTrait) {
+        const match = name.match(/^(.+?)纹章$/);
+        if (match && traitNames.has(match[1])) grantTrait = match[1];
+      }
+      if (!grantTrait || !traitNames.has(grantTrait) || seenEmblem.has(grantTrait)) continue;
+      seenEmblem.add(grantTrait);
+      items.push({
+        id: makeId('jcc-emblem', raw.id || grantTrait, usedIds),
+        name,
+        icon,
+        type: 'emblem',
+        grantTrait,
+        desc: desc || `携带者获得【${grantTrait}】羁绊。`,
+      });
+    }
+  }
+
+  items.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, 'zh-Hans-CN') : a.type === 'completed' ? -1 : 1));
+  return items;
+}
+
+function buildJccSeason(latest, result) {
+  const rawChess = result?.[0];
+  const rawTraits = result?.[1];
+  const rawEquip = result?.[2];
+  if (!Array.isArray(rawChess) || !Array.isArray(rawTraits) || !Array.isArray(rawEquip)) {
+    throw new Error('JCC 数据格式异常（期望 chess / trait / equip 三个数组）');
+  }
+
+  const sample = rawChess.find((c) => c && c.setid) || rawTraits.find((t) => t && t.setid) || {};
+  const setId = Number(sample.setid || latest.mode || 0);
+  const dataSeason = Number(sample.season || latest.season || 0);
+  const version = String(sample.version || rawTraits.find((t) => t && t.version)?.version || 'latest');
+  if (!setId) throw new Error('无法识别 JCC 赛季编号');
+
+  const champions = processJccChampions(rawChess, setId);
+  const usedTraitNames = new Set(champions.flatMap((champ) => champ.traits));
+  const traits = processJccTraits(rawTraits, usedTraitNames);
+  const items = processJccItems(rawEquip, rawTraits, traits);
+  if (!champions.length || !traits.length) {
+    throw new Error('JCC 数据清洗后为空');
+  }
+
+  const meta = {
+    id: `s${setId}`,
+    tag: `S${setId}`,
+    name: latest.name || '最新赛季',
+    subtitle: `金铲铲官方 · ${version}-S${dataSeason}（Mode${latest.mode}）`,
+    sourceVersion: `${version}-S${dataSeason}`,
+  };
+
+  return {
+    ...meta,
+    source: 'jcc-official',
+    champions,
+    traits,
+    items,
+    comps: [],
+  };
+}
+
+async function fetchJccSeason() {
+  const latest = await detectJccLatest();
+  const api = await loadJccFramework();
+  const lib = api.getModeLib(String(latest.mode), String(latest.season));
+  if (!lib || typeof lib.getModeGameData !== 'function') {
+    throw new Error(`JCCFrameworkChina 没有 Mode${latest.mode}S${latest.season} 数据`);
+  }
+  const result = await lib.getModeGameData({ arrNameData: ['chess', 'trait', 'equip'] });
+  const season = buildJccSeason(latest, result);
+  return { latest, season };
+}
+
+function auditSnapshot(label, snapshot) {
+  const all = Object.values(snapshot?.setData || {});
+  console.log(`\n--- ${label} setData 全部 ${all.length} 条 ---`);
+  for (const set of all) {
+    console.log(
+      `${String(set.number).padStart(3)}  ${String(set.name || '').padEnd(12)}  ${String(set.mutator || '').padEnd(28)}  ${(set.champions || []).length} 弈子 / ${(set.traits || []).length} 羁绊`
+    );
+  }
+}
+
+function collectCdragonSets(snapshots) {
+  const byMutator = new Map();
+  for (const { env, snapshot } of snapshots) {
+    for (const set of standardSets(snapshot)) {
+      const mutator = String(set.mutator || '');
+      if (!mutator) continue;
+      const candidate = { set, env, snapshot, number: setNumberOf(set) };
+      const prev = byMutator.get(mutator);
+      // 同一个赛季优先用 latest（PBE 资产路径偶尔会先于 latest 变化）
+      if (!prev || (prev.env === 'pbe' && env === 'latest')) {
+        byMutator.set(mutator, candidate);
+      }
+    }
+  }
+  return [...byMutator.values()]
+    .filter((item) => item.number > 0)
+    .sort((a, b) => b.number - a.number || a.set.name.localeCompare(b.set.name, 'zh-Hans-CN'));
+}
+
 async function main() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const args = new Set(process.argv.slice(2));
   const skipHistory = args.has('--no-history');
+  const skipJcc = args.has('--no-jcc');
+  const audit = args.has('--audit');
   let historyEntries;
   try {
     historyEntries = parseHistoryOverride(process.argv) || HISTORICAL;
@@ -884,26 +1264,41 @@ async function main() {
     }
   }
 
-  // 最新赛季（取最新两个标准赛季，第二个作为“上一赛季”）
-  let latestSnapshot = null;
-  try {
-    console.log('· 拉取最新赛季 latest …');
-    latestSnapshot = await loadSnapshot('latest');
-  } catch (err) {
-    report.warnings.push(`最新赛季拉取失败：${err.message}`);
-  }
-
-  if (latestSnapshot) {
-    const latestSets = pickLatestSets(latestSnapshot, 2);
-    for (let i = 0; i < latestSets.length; i++) {
-      fetched.push({ kind: 'latest', set: latestSets[i], version: 'latest', snapshot: latestSnapshot, isLatest: i === 0 });
+  // 最新赛季：同时检查 latest 与 pbe，自动取编号最高的标准赛季
+  const cdragonSnapshots = [];
+  for (const env of ['latest', 'pbe']) {
+    try {
+      console.log(`· 拉取 CommunityDragon ${env} …`);
+      const snapshot = await loadSnapshot(env);
+      cdragonSnapshots.push({ env, snapshot });
+      if (audit) auditSnapshot(env, snapshot);
+    } catch (err) {
+      report.warnings.push(`CommunityDragon ${env} 拉取失败：${err.message}`);
+      console.warn(`  ! ${env} 拉取失败：${err.message}`);
     }
   }
 
-  // 如果最新快照可用但没有拿到 S12 成装池，则从最新快照提取
-  if (!standardFallback.length && latestSnapshot) {
-    standardFallback = extractStandardItems(latestSnapshot, 'latest');
-    standardFallbackVersion = 'latest';
+  if (cdragonSnapshots.length) {
+    const combined = collectCdragonSets(cdragonSnapshots);
+    const latestSets = combined.slice(0, 2);
+    for (let i = 0; i < latestSets.length; i++) {
+      const item = latestSets[i];
+      console.log(`  · 自动识别最新赛季：${item.env} / ${item.set.mutator} (#${item.number})`);
+      fetched.push({
+        kind: 'latest',
+        set: item.set,
+        version: item.env,
+        snapshot: item.snapshot,
+        isLatest: i === 0,
+        env: item.env,
+      });
+    }
+  }
+
+  // 如果最新快照可用但没有拿到成装池，则从最新快照提取
+  if (!standardFallback.length && cdragonSnapshots.length) {
+    standardFallback = extractStandardItems(cdragonSnapshots[0].snapshot, cdragonSnapshots[0].env);
+    standardFallbackVersion = cdragonSnapshots[0].env;
   }
 
   // 处理抓取到的赛季
@@ -948,6 +1343,42 @@ async function main() {
       emblems,
     });
     console.log(`  ✓ ${meta.tag} ${meta.name}  ${version}  ${champions.length} 弈子 / ${traits.length} 羁绊 / ${completed} 成装 / ${emblems} 纹章`);
+  }
+
+  // 金铲铲官方最新赛季：CDragon 尚未发布新赛季时，从 JCCFrameworkChina 兜底
+  if (!skipJcc) {
+    try {
+      console.log('\n· 拉取金铲铲官方最新赛季（basicConfig + JCCFrameworkChina）…');
+      const jcc = await fetchJccSeason();
+      const jccSeason = jcc.season;
+      const similar = seasons.findIndex((season) => season.id === jccSeason.id);
+      if (similar >= 0) {
+        report.warnings.push(`CommunityDragon 也包含 ${jccSeason.tag}，已用金铲铲官方数据替换。`);
+        seasons.splice(similar, 1);
+      }
+      seasons.push(jccSeason);
+      const completed = jccSeason.items.filter((item) => item.type === 'completed').length;
+      const emblems = jccSeason.items.filter((item) => item.type === 'emblem').length;
+      report.results.push({
+        id: jccSeason.id,
+        tag: jccSeason.tag,
+        name: jccSeason.name,
+        version: jccSeason.sourceVersion,
+        status: 'ok',
+        source: 'jcc-official',
+        mode: jcc.latest.mode,
+        season: jcc.latest.season,
+        champions: jccSeason.champions.length,
+        traits: jccSeason.traits.length,
+        items: jccSeason.items.length,
+        completed,
+        emblems,
+      });
+      console.log(`  ✓ ${jccSeason.tag} ${jccSeason.name}  ${jccSeason.sourceVersion}  ${jccSeason.champions.length} 弈子 / ${jccSeason.traits.length} 羁绊 / ${completed} 成装 / ${emblems} 纹章`);
+    } catch (err) {
+      report.warnings.push(`金铲铲官方最新赛季拉取失败：${err.message}，将保留旧数据。`);
+      console.warn(`  ! 金铲铲官方最新赛季拉取失败：${err.message}`);
+    }
   }
 
   // 拉取旧版 S1 数据（用于真实头像与羁绊图标）
@@ -1008,7 +1439,7 @@ async function main() {
     if (!Array.isArray(old.champions) || !Array.isArray(old.traits)) continue;
     seasons.push(old);
     presentIds.add(old.id);
-    report.warnings.push(`${old.tag || old.id} 抓取失败，已保留上一次的静态数据。`);
+    report.warnings.push(`${old.tag || old.id} 本次未更新，已保留上一次的静态数据。`);
     console.log(`  ↺ 保留旧赛季 ${old.tag || old.id} ${old.name || ''}`);
   }
 

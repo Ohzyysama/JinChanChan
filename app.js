@@ -65,7 +65,7 @@
     const base = id;
     while (usedIds.has(id)) id = `${base}-${suffix++}`;
     usedIds.add(id);
-    const cost = clampInt(source.cost, 1, 5, 1);
+    const cost = clampInt(source.cost, 1, 7, 1);
     return {
       id,
       name,
@@ -278,22 +278,62 @@
       generatedAt: String(raw.generatedAt || new Date().toISOString()),
       defaultSeasonId,
       source: raw.source && typeof raw.source === 'object' ? raw.source : { name: 'local' },
+      deletedCompIds: uniqueStrings(raw.deletedCompIds),
       seasons,
+    };
+  }
+
+  /**
+   * 合并一个「同 ID」赛季：
+   * - 图鉴（弈子 / 羁绊 / 装备）优先使用 data/defaultData.js 的最新版本；
+   * - 阵容按 ID 合并：默认预设阵容 + 用户本地阵容，用户版本优先；
+   * - deletedCompIds 记录用户主动删除的预设阵容，避免更新后又被加回来。
+   */
+  function mergeSeasonWithSaved(defaultSeason, savedSeason, deletedCompIds) {
+    const champions = defaultSeason.champions.length ? defaultSeason.champions : savedSeason.champions;
+    const traits = defaultSeason.traits.length ? defaultSeason.traits : savedSeason.traits;
+    const items = defaultSeason.items.length ? defaultSeason.items : savedSeason.items;
+
+    const comps = new Map();
+    for (const comp of defaultSeason.comps) {
+      if (deletedCompIds.has(comp.id)) continue;
+      comps.set(comp.id, comp);
+    }
+    for (const comp of savedSeason.comps) {
+      comps.set(comp.id, comp);
+    }
+
+    return {
+      ...defaultSeason,
+      champions,
+      traits,
+      items,
+      comps: [...comps.values()],
     };
   }
 
   function mergeSavedWithDefault(savedRaw, defaultData) {
     const saved = normalizeData(savedRaw);
     if (!saved) return defaultData;
+    const deletedCompIds = new Set(asArray(saved.deletedCompIds));
     const savedById = new Map(saved.seasons.map((s) => [s.id, s]));
     const defaultIds = new Set(defaultData.seasons.map((s) => s.id));
-    const seasons = defaultData.seasons.map((season) => savedById.get(season.id) || season);
+
+    // 以默认数据为骨架：新增赛季自动出现；同 ID 赛季更新图鉴，同时保留本地阵容
+    const seasons = defaultData.seasons.map((season) => {
+      const savedSeason = savedById.get(season.id);
+      return savedSeason
+        ? mergeSeasonWithSaved(season, savedSeason, deletedCompIds)
+        : season;
+    });
     for (const season of saved.seasons) {
       if (!defaultIds.has(season.id)) seasons.push(season);
     }
+
     return normalizeData({
       ...defaultData,
       defaultSeasonId: saved.defaultSeasonId || defaultData.defaultSeasonId,
+      deletedCompIds: [...deletedCompIds],
       seasons,
     }) || defaultData;
   }
@@ -538,6 +578,8 @@
         if (boot) boot.style.display = 'none';
         this.bootHidden = true;
         window.__JCC_READY__ = true;
+        // 把「默认数据 + 本地阵容」的合并结果写回 localStorage
+        this.saveNow();
       });
     },
 
@@ -702,6 +744,9 @@
         const index = this.season.comps.findIndex((c) => c.id === id);
         if (index < 0) return;
         const [removed] = this.season.comps.splice(index, 1);
+        // 记录删除，避免下次合并 defaultData.js 时又把预设阵容加回来
+        if (!Array.isArray(this.data.deletedCompIds)) this.data.deletedCompIds = [];
+        if (!this.data.deletedCompIds.includes(id)) this.data.deletedCompIds.push(id);
         if (this.activeCompId === id) this.backHome();
         this.showToast(`已删除「${removed.name}」`, 'ok');
       },
@@ -1194,6 +1239,7 @@
         this.data.seasons = seasons;
         this.data.defaultSeasonId = seasons[0].id;
         this.data.generatedAt = new Date().toISOString();
+        this.data.deletedCompIds = [];
         this.activeSeasonId = seasons[0].id;
         this.view = 'home';
         this.activeCompId = null;
