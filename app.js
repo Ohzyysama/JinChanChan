@@ -5,8 +5,78 @@
   'use strict';
 
   const ENGINE = window.TraitEngine;
-  const STORAGE_KEY = 'jcc-comp-workshop-v1';
+  const USER_KEY = 'jcc_user_comps_v1';
+  const LEGACY_KEY = 'jcc-comp-workshop-v1';
   const ACTIVE_KEY = 'jcc-comp-workshop-active-season-v1';
+  const GITHUB_KEY = 'jcc_github_sync_v1';
+  let BASE_DATA = null;
+
+  function defaultGithubSettings() {
+    let owner = 'Ohzyysama';
+    let repo = 'JinChanChan';
+    try {
+      const host = String(location.hostname || '');
+      const parts = String(location.pathname || '').split('/').filter(Boolean);
+      if (host.endsWith('.github.io')) {
+        owner = host.slice(0, -'.github.io'.length) || owner;
+        repo = parts[0] || repo;
+      }
+    } catch (err) {
+      /* ignore */
+    }
+    return {
+      owner,
+      repo,
+      branch: 'main',
+      path: 'data/user_comps.json',
+      token: '',
+      autoPull: true,
+    };
+  }
+
+  function safeGetItem(key) {
+    try {
+      return { ok: true, value: localStorage.getItem(key) };
+    } catch (err) {
+      return { ok: false, error: err };
+    }
+  }
+
+  function safeSetItem(key, value) {
+    try {
+      localStorage.setItem(key, value);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err };
+    }
+  }
+
+  function safeRemoveItem(key) {
+    try {
+      localStorage.removeItem(key);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err };
+    }
+  }
+
+  function detectStorage() {
+    const probe = safeSetItem('__jcc_storage_probe__', '1');
+    if (probe.ok) safeRemoveItem('__jcc_storage_probe__');
+    return probe;
+  }
+
+  function storageErrorMessage(err) {
+    const name = err && err.name ? err.name : '';
+    const message = err && err.message ? err.message : String(err || '未知错误');
+    if (/QuotaExceeded|quota/i.test(name + ' ' + message)) {
+      return '浏览器本地存储空间不足（或达到 5MB 上限）。请导出备份，或清理该站点数据；也可以使用 GitHub 云同步。';
+    }
+    if (/SecurityError|denied|blocked|insecure/i.test(name + ' ' + message)) {
+      return '浏览器禁止了 localStorage（常见于无痕模式、file:// 或隐私设置）。当前修改只保存在内存中，请导出备份或使用 GitHub 云同步。';
+    }
+    return `本地保存失败：${message}`;
+  }
 
   // ── 工具 ──────────────────────────────────────────────────────────────────
   function uid(prefix) {
@@ -283,86 +353,340 @@
     };
   }
 
-  /**
-   * 合并一个「同 ID」赛季：
-   * - 图鉴（弈子 / 羁绊 / 装备）优先使用 data/defaultData.js 的最新版本；
-   * - 阵容按 ID 合并：默认预设阵容 + 用户本地阵容，用户版本优先；
-   * - deletedCompIds 记录用户主动删除的预设阵容，避免更新后又被加回来。
-   */
-  function mergeSeasonWithSaved(defaultSeason, savedSeason, deletedCompIds) {
-    const champions = defaultSeason.champions.length ? defaultSeason.champions : savedSeason.champions;
-    const traits = defaultSeason.traits.length ? defaultSeason.traits : savedSeason.traits;
-    const items = defaultSeason.items.length ? defaultSeason.items : savedSeason.items;
-
-    const comps = new Map();
-    for (const comp of defaultSeason.comps) {
-      if (deletedCompIds.has(comp.id)) continue;
-      comps.set(comp.id, comp);
-    }
-    for (const comp of savedSeason.comps) {
-      comps.set(comp.id, comp);
-    }
-
+  // ── 用户数据存储：只存阵容 / 自定义赛季，不存基础图鉴 ────────────────────
+  function emptyUserStore() {
     return {
-      ...defaultSeason,
-      champions,
-      traits,
-      items,
-      comps: [...comps.values()],
+      format: 'jcc-user-data',
+      version: 2,
+      updatedAt: '',
+      lastEditAt: '',
+      deletedCompIds: [],
+      seasonComps: {},
+      customSeasons: [],
     };
   }
 
-  function mergeSavedWithDefault(savedRaw, defaultData) {
-    const saved = normalizeData(savedRaw);
-    if (!saved) return defaultData;
-    const deletedCompIds = new Set(asArray(saved.deletedCompIds));
-    const savedById = new Map(saved.seasons.map((s) => [s.id, s]));
-    const defaultIds = new Set(defaultData.seasons.map((s) => s.id));
+  function compCore(comp) {
+    return {
+      name: comp.name,
+      description: comp.description,
+      units: asArray(comp.units)
+        .map((unit) => ({
+          slot: unit.slot,
+          champId: unit.champId,
+          star: unit.star,
+          items: asArray(unit.items),
+        }))
+        .sort((a, b) => a.slot - b.slot),
+    };
+  }
 
-    // 以默认数据为骨架：新增赛季自动出现；同 ID 赛季更新图鉴，同时保留本地阵容
-    const seasons = defaultData.seasons.map((season) => {
-      const savedSeason = savedById.get(season.id);
-      return savedSeason
-        ? mergeSeasonWithSaved(season, savedSeason, deletedCompIds)
-        : season;
-    });
-    for (const season of saved.seasons) {
-      if (!defaultIds.has(season.id)) seasons.push(season);
+  function sameComp(a, b) {
+    return JSON.stringify(compCore(a)) === JSON.stringify(compCore(b));
+  }
+
+  function maxCompUpdatedAt(data) {
+    let max = '';
+    for (const season of asArray(data && data.seasons)) {
+      for (const comp of asArray(season.comps)) {
+        if (comp.updatedAt && comp.updatedAt > max) max = comp.updatedAt;
+      }
+    }
+    return max;
+  }
+
+  /**
+   * 生成「用户数据包」：
+   * - 基础赛季只保存与 data/defaultData.js 不同的阵容（用户新增 / 改过的）；
+   * - 用户自定义赛季保存完整图鉴 + 阵容；
+   * - 基础图鉴（弈子/羁绊/装备）永远不进入 localStorage。
+   */
+  function buildUserStore(data, baseData, lastEditAt) {
+    const safeBase = baseData || BASE_DATA || normalizeData({ seasons: [] });
+    const baseById = new Map(safeBase.seasons.map((season) => [season.id, season]));
+    const baseCompIds = new Set();
+    for (const base of safeBase.seasons) {
+      for (const comp of base.comps) baseCompIds.add(comp.id);
     }
 
+    const deleted = new Set(asArray(data && data.deletedCompIds).filter((id) => baseCompIds.has(id)));
+    const seasonComps = {};
+    const customSeasons = [];
+
+    for (const season of asArray(data && data.seasons)) {
+      const base = baseById.get(season.id);
+      if (!base) {
+        customSeasons.push(clone(season));
+        continue;
+      }
+      const baseComps = new Map(base.comps.map((comp) => [comp.id, comp]));
+      const currentIds = new Set();
+      const userComps = [];
+      for (const comp of asArray(season.comps)) {
+        currentIds.add(comp.id);
+        const baseComp = baseComps.get(comp.id);
+        if (!baseComp || !sameComp(comp, baseComp)) userComps.push(clone(comp));
+      }
+      for (const baseComp of base.comps) {
+        if (currentIds.has(baseComp.id)) deleted.delete(baseComp.id);
+        else deleted.add(baseComp.id);
+      }
+      if (userComps.length) seasonComps[season.id] = userComps;
+    }
+
+    return {
+      format: 'jcc-user-data',
+      version: 2,
+      updatedAt: new Date().toISOString(),
+      lastEditAt: String(lastEditAt || maxCompUpdatedAt(data) || ''),
+      deletedCompIds: [...deleted],
+      seasonComps,
+      customSeasons,
+    };
+  }
+
+  function normalizeUserStore(raw) {
+    if (!raw || typeof raw !== 'object') return emptyUserStore();
+    if (Array.isArray(raw.seasons)) {
+      const full = normalizeData(raw);
+      return full ? buildUserStore(full, BASE_DATA) : emptyUserStore();
+    }
+    const seasonComps = {};
+    for (const [seasonId, comps] of Object.entries(raw.seasonComps || {})) {
+      if (Array.isArray(comps)) seasonComps[seasonId] = comps;
+    }
+    return {
+      format: 'jcc-user-data',
+      version: 2,
+      updatedAt: String(raw.updatedAt || ''),
+      lastEditAt: String(raw.lastEditAt || raw.updatedAt || ''),
+      deletedCompIds: uniqueStrings(raw.deletedCompIds),
+      seasonComps,
+      customSeasons: Array.isArray(raw.customSeasons) ? raw.customSeasons : [],
+    };
+  }
+
+  function hydrateDataFromStore(baseData, store) {
+    const base = baseData || BASE_DATA;
+    const deleted = new Set(asArray(store && store.deletedCompIds));
+    const baseIds = new Set(base.seasons.map((season) => season.id));
+    const userCompsBySeason = new Map();
+    const addUserComps = (seasonId, comps) => {
+      if (!Array.isArray(comps) || !comps.length) return;
+      if (!userCompsBySeason.has(seasonId)) userCompsBySeason.set(seasonId, []);
+      userCompsBySeason.get(seasonId).push(...comps);
+    };
+
+    for (const [seasonId, comps] of Object.entries((store && store.seasonComps) || {})) {
+      addUserComps(seasonId, comps);
+    }
+
+    const customById = new Map();
+    for (const custom of asArray(store && store.customSeasons)) {
+      if (!custom || !custom.id) continue;
+      if (baseIds.has(custom.id)) {
+        // 用户自定义赛季后来成为官方基础赛季：保留其阵容，图鉴使用官方版本
+        addUserComps(custom.id, custom.comps);
+      } else {
+        customById.set(custom.id, custom);
+      }
+    }
+
+    const seasons = base.seasons.map((baseSeason) => {
+      const map = new Map();
+      for (const comp of baseSeason.comps) {
+        if (!deleted.has(comp.id)) map.set(comp.id, comp);
+      }
+      for (const comp of userCompsBySeason.get(baseSeason.id) || []) {
+        map.set(comp.id, comp);
+      }
+      return { ...baseSeason, comps: [...map.values()] };
+    });
+    for (const custom of customById.values()) seasons.push(custom);
+
     return normalizeData({
-      ...defaultData,
-      defaultSeasonId: saved.defaultSeasonId || defaultData.defaultSeasonId,
-      deletedCompIds: [...deletedCompIds],
+      ...base,
+      deletedCompIds: [...deleted],
       seasons,
-    }) || defaultData;
+    }) || base;
+  }
+
+  function readUserStore() {
+    const probe = detectStorage();
+    const canWrite = probe.ok;
+    const writeNotice = canWrite ? '' : storageErrorMessage(probe.error);
+    let problem = writeNotice;
+    let noticeType = canWrite ? '' : 'environment';
+
+    const newRead = safeGetItem(USER_KEY);
+    if (newRead.ok && newRead.value) {
+      try {
+        const store = normalizeUserStore(JSON.parse(newRead.value));
+        if (canWrite) safeRemoveItem(LEGACY_KEY);
+        return {
+          store,
+          storageAvailable: canWrite,
+          notice: writeNotice,
+          noticeType,
+          migrated: false,
+        };
+      } catch (err) {
+        console.warn('[JCC] 新存储格式解析失败，将尝试旧存档：', err);
+        problem = '本地阵容存档解析失败，已使用默认数据（旧存档未删除，仍可手动备份）。';
+        noticeType = 'corrupt';
+      }
+    }
+
+    const legacyRead = safeGetItem(LEGACY_KEY);
+    if (legacyRead.ok && legacyRead.value) {
+      try {
+        const legacyData = normalizeData(JSON.parse(legacyRead.value));
+        if (legacyData && legacyData.seasons.length) {
+          const store = buildUserStore(legacyData, BASE_DATA);
+          let saved = false;
+          if (canWrite) {
+            const write = safeSetItem(USER_KEY, JSON.stringify(store));
+            saved = write.ok;
+            if (write.ok) {
+              safeRemoveItem(LEGACY_KEY);
+              problem = '';
+              noticeType = '';
+            } else {
+              problem = storageErrorMessage(write.error);
+              noticeType = 'environment';
+            }
+          }
+          return {
+            store,
+            storageAvailable: canWrite && saved,
+            notice: problem,
+            noticeType,
+            migrated: true,
+          };
+        }
+      } catch (err) {
+        console.warn('[JCC] 旧存档迁移失败：', err);
+        if (!problem) {
+          problem = '旧阵容存档解析失败，已使用默认数据（旧存档未删除，仍可手动备份）。';
+          noticeType = 'corrupt';
+        }
+      }
+    }
+
+    return {
+      store: emptyUserStore(),
+      storageAvailable: canWrite,
+      notice: problem,
+      noticeType,
+      migrated: false,
+    };
+  }
+
+  function hasUserContent(store) {
+    if (!store) return false;
+    if (asArray(store.customSeasons).length) return true;
+    return Object.values(store.seasonComps || {}).some((comps) => Array.isArray(comps) && comps.length > 0);
+  }
+
+  function countUserComps(store) {
+    let count = 0;
+    for (const comps of Object.values((store && store.seasonComps) || {})) {
+      count += asArray(comps).length;
+    }
+    for (const season of asArray(store && store.customSeasons)) {
+      count += asArray(season.comps).length;
+    }
+    return count;
+  }
+
+  function mergeUserStores(local, remote, preferRemote = true) {
+    const base = preferRemote ? local : remote;
+    const overlay = preferRemote ? remote : local;
+    // 自动拉取（preferRemote=false）时，本地删除的预设阵容不会被云端重新加回来
+    const blocked = preferRemote ? new Set() : new Set(asArray(local && local.deletedCompIds));
+    const seasonComps = {};
+    const seasonIds = new Set([
+      ...Object.keys((local && local.seasonComps) || {}),
+      ...Object.keys((remote && remote.seasonComps) || {}),
+    ]);
+    for (const seasonId of seasonIds) {
+      const map = new Map();
+      for (const comp of asArray(base && base.seasonComps && base.seasonComps[seasonId])) {
+        if (blocked.has(comp.id)) continue;
+        map.set(comp.id, comp);
+      }
+      for (const comp of asArray(overlay && overlay.seasonComps && overlay.seasonComps[seasonId])) {
+        map.set(comp.id, comp);
+      }
+      if (map.size) seasonComps[seasonId] = [...map.values()];
+    }
+
+    const customById = new Map();
+    for (const season of asArray(base && base.customSeasons)) {
+      if (season && season.id) customById.set(season.id, season);
+    }
+    for (const season of asArray(overlay && overlay.customSeasons)) {
+      if (season && season.id) customById.set(season.id, season);
+    }
+
+    const lastEditAt = [local && local.lastEditAt, remote && remote.lastEditAt, remote && remote.updatedAt]
+      .filter(Boolean)
+      .sort()
+      .pop() || '';
+
+    return {
+      format: 'jcc-user-data',
+      version: 2,
+      updatedAt: new Date().toISOString(),
+      lastEditAt,
+      deletedCompIds: preferRemote
+        ? uniqueStrings([
+          ...asArray(local && local.deletedCompIds),
+          ...asArray(remote && remote.deletedCompIds),
+        ])
+        : uniqueStrings(asArray(local && local.deletedCompIds)),
+      seasonComps,
+      customSeasons: [...customById.values()],
+    };
+  }
+
+  function loadGithubSettings() {
+    const defaults = defaultGithubSettings();
+    const read = safeGetItem(GITHUB_KEY);
+    if (read.ok && read.value) {
+      try {
+        const parsed = JSON.parse(read.value);
+        return {
+          ...defaults,
+          ...parsed,
+          autoPull: parsed.autoPull !== false,
+        };
+      } catch (err) {
+        /* ignore */
+      }
+    }
+    return defaults;
   }
 
   function loadInitialData() {
-    const defaultData = normalizeData(window.DEFAULT_DATA) || normalizeData({ seasons: [] });
-    let data = defaultData;
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw);
-        if (saved && Array.isArray(saved.seasons) && saved.seasons.length) {
-          data = mergeSavedWithDefault(saved, defaultData);
-        }
-      }
-    } catch (err) {
-      console.warn('[JCC] 读取本地数据失败，使用默认数据：', err);
-    }
-    let active = '';
-    try {
-      active = localStorage.getItem(ACTIVE_KEY) || '';
-    } catch (err) {
-      /* ignore */
-    }
-    if (!data.seasons.some((s) => s.id === active)) {
-      active = data.defaultSeasonId;
-    }
+    BASE_DATA = normalizeData(window.DEFAULT_DATA) || normalizeData({ seasons: [] });
+    const result = readUserStore();
+    const data = hydrateDataFromStore(BASE_DATA, result.store);
+    const activeRead = safeGetItem(ACTIVE_KEY);
+    let active = activeRead.ok ? activeRead.value || '' : '';
+    if (!data.seasons.some((s) => s.id === active)) active = data.defaultSeasonId;
     if (!data.seasons.some((s) => s.id === active)) active = data.seasons[0].id;
-    return { data, active };
+    return {
+      data,
+      active,
+      store: result.store,
+      storageAvailable: result.storageAvailable,
+      storageNotice: result.notice || '',
+      storageNoticeType: result.noticeType || '',
+      migrated: result.migrated,
+      lastEditAt: result.store.lastEditAt || '',
+      initialStoreUpdatedAt: result.store.updatedAt || '',
+    };
   }
 
   // ── 棋盘坐标 ──────────────────────────────────────────────────────────────
@@ -406,6 +730,7 @@
   const app = createApp({
     data() {
       const loaded = loadInitialData();
+      const githubSettings = loadGithubSettings();
       return {
         data: loaded.data,
         activeSeasonId: loaded.active,
@@ -426,6 +751,22 @@
         toast: null,
         toastTimer: null,
         saveTimer: null,
+        saveStatus: loaded.storageAvailable ? 'idle' : 'unavailable',
+        saveError: '',
+        lastSavedAt: '',
+        lastEditAt: loaded.lastEditAt || '',
+        initialStoreUpdatedAt: loaded.initialStoreUpdatedAt || '',
+        storageAvailable: loaded.storageAvailable,
+        storageNotice: loaded.storageNotice || '',
+        storageNoticeType: loaded.storageNoticeType || (loaded.storageNotice ? 'environment' : ''),
+        storageMigrated: Boolean(loaded.migrated),
+        githubSettings,
+        githubForm: { ...githubSettings },
+        githubShowToken: false,
+        githubBusy: false,
+        githubMessage: '',
+        githubMessageType: '',
+        autoPullStatus: '',
         modal: null,
         manageTab: 'export',
         showExportText: false,
@@ -553,38 +894,70 @@
       seasonCompCount() {
         return this.season.comps.length;
       },
+      saveStatusText() {
+        if (this.saveStatus === 'saved') return '✓ 已自动保存';
+        if (this.saveStatus === 'saving') return '保存中…';
+        if (this.saveStatus === 'error') return '⚠ 保存失败';
+        if (this.saveStatus === 'unavailable') return '⚠ 仅内存';
+        return '✓ 已就绪';
+      },
+      saveStatusTitle() {
+        if (this.saveStatus === 'saved') return `最近保存：${this.formatDate(this.lastSavedAt)}`;
+        if (this.saveStatus === 'saving') return '正在写入浏览器 localStorage…';
+        if (this.saveStatus === 'error') return this.saveError || '保存失败';
+        if (this.saveStatus === 'unavailable') return this.storageNotice || '浏览器禁止 localStorage，修改只保存在当前页面。';
+        return '修改会自动保存到本地';
+      },
+      storageBannerTitle() {
+        if (this.storageNoticeType === 'environment') return '本地存储不可用';
+        if (this.storageNoticeType === 'corrupt') return '本地存档异常';
+        return '自动保存失败';
+      },
+      githubConfigured() {
+        return Boolean(this.githubSettings.owner && this.githubSettings.repo && this.githubSettings.path);
+      },
     },
 
     watch: {
       data: {
         deep: true,
         handler() {
-          this.scheduleSave();
+          this.lastEditAt = new Date().toISOString();
+          this.scheduleSave(30);
         },
       },
       activeSeasonId(value) {
-        try {
-          localStorage.setItem(ACTIVE_KEY, value);
-        } catch (err) {
-          /* ignore */
-        }
+        safeSetItem(ACTIVE_KEY, value);
       },
     },
 
     mounted() {
       window.addEventListener('keydown', this.onKeydown);
+      window.addEventListener('beforeunload', this.flushSave);
+      window.addEventListener('pagehide', this.flushSave);
+      window.addEventListener('storage', this.onStorageEvent);
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
       this.$nextTick(() => {
         const boot = document.getElementById('boot-message');
         if (boot) boot.style.display = 'none';
         this.bootHidden = true;
         window.__JCC_READY__ = true;
-        // 把「默认数据 + 本地阵容」的合并结果写回 localStorage
+        // 初始写入只保存「用户阵容 / 自定义赛季」，不会把基础图鉴塞进 localStorage
         this.saveNow();
+        if (this.storageMigrated) {
+          this.showToast('已把旧存档迁移到轻量用户数据存储', 'ok');
+        }
+        // 公共仓库的 data/user_comps.json 自动拉取（默认开启，可在云同步设置关闭）
+        this.$nextTick(() => this.autoPullCloud());
       });
     },
 
     beforeUnmount() {
       window.removeEventListener('keydown', this.onKeydown);
+      window.removeEventListener('beforeunload', this.flushSave);
+      window.removeEventListener('pagehide', this.flushSave);
+      window.removeEventListener('storage', this.onStorageEvent);
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
       clearTimeout(this.saveTimer);
       clearTimeout(this.toastTimer);
       this.saveNow();
@@ -712,6 +1085,8 @@
         this.editMode = true;
         this.selectedSlot = null;
         this.sideTab = 'champs';
+        this.lastEditAt = now;
+        this.saveNow();
         this.showToast('已创建新阵容，先从右侧图鉴放置弈子吧', 'ok');
         this.$nextTick(() => {
           const input = this.$refs.nameInput;
@@ -728,6 +1103,8 @@
         copy.createdAt = new Date().toISOString();
         copy.updatedAt = copy.createdAt;
         this.season.comps.unshift(copy);
+        this.lastEditAt = copy.createdAt;
+        this.saveNow();
         this.showToast(`已复制「${comp.name}」`, 'ok');
       },
       askDeleteComp(comp) {
@@ -748,10 +1125,14 @@
         if (!Array.isArray(this.data.deletedCompIds)) this.data.deletedCompIds = [];
         if (!this.data.deletedCompIds.includes(id)) this.data.deletedCompIds.push(id);
         if (this.activeCompId === id) this.backHome();
+        this.lastEditAt = new Date().toISOString();
+        this.saveNow();
         this.showToast(`已删除「${removed.name}」`, 'ok');
       },
       touchComp() {
         if (this.comp) this.comp.updatedAt = new Date().toISOString();
+        this.lastEditAt = new Date().toISOString();
+        this.saveNow();
       },
       compMatches(comp, query) {
         if (!query) return true;
@@ -802,7 +1183,7 @@
         this.comp.units.push({ slot, champId, star: 1, items: [] });
         this.selectedSlot = slot;
         this.touchComp();
-        this.scheduleSave();
+        this.saveNow();
       },
       pickChamp(champ) {
         if (!this.editMode) return;
@@ -859,7 +1240,7 @@
         }
         unit.items.push(itemId);
         this.touchComp();
-        this.scheduleSave();
+        this.saveNow();
         this.showToast(`已为 ${champ.name} 装备「${item.name}」`, 'ok');
       },
       unequip(slot, index) {
@@ -868,7 +1249,7 @@
         if (!unit) return;
         const [removed] = unit.items.splice(index, 1);
         this.touchComp();
-        this.scheduleSave();
+        this.saveNow();
         if (removed) this.showToast(`已卸下「${this.itemName(removed)}」`, 'ok');
       },
       clearItems() {
@@ -876,7 +1257,7 @@
         if (!this.selectedUnit.unit.items.length) return;
         this.selectedUnit.unit.items = [];
         this.touchComp();
-        this.scheduleSave();
+        this.saveNow();
         this.showToast('已清空该弈子的装备', 'ok');
       },
       removeUnit() {
@@ -886,7 +1267,7 @@
         this.selectedSlot = null;
         this.moveFromSlot = null;
         this.touchComp();
-        this.scheduleSave();
+        this.saveNow();
         this.showToast('已移除弈子', 'ok');
       },
       changeStar(delta) {
@@ -894,7 +1275,7 @@
         const unit = this.selectedUnit.unit;
         unit.star = ((unit.star - 1 + delta + 3) % 3) + 1;
         this.touchComp();
-        this.scheduleSave();
+        this.saveNow();
       },
       startMove() {
         if (!this.editMode || !this.selectedUnit) return;
@@ -918,7 +1299,7 @@
         fromUnit.slot = to;
         this.selectedSlot = to;
         this.touchComp();
-        this.scheduleSave();
+        this.saveNow();
       },
 
       // ── 拖拽 ──────────────────────────────────────────────────────────────
@@ -984,16 +1365,60 @@
       },
 
       // ── 持久化 ────────────────────────────────────────────────────────────
-      scheduleSave() {
+      scheduleSave(delay = 30) {
         clearTimeout(this.saveTimer);
-        this.saveTimer = setTimeout(() => this.saveNow(), 200);
+        if (this.storageAvailable) this.saveStatus = 'saving';
+        this.saveTimer = setTimeout(() => this.saveNow(), delay);
       },
       saveNow() {
+        clearTimeout(this.saveTimer);
+        this.saveTimer = null;
+        if (!this.storageAvailable) {
+          this.saveStatus = 'unavailable';
+          return;
+        }
+        this.saveStatus = 'saving';
         try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+          // 关键：只序列化用户阵容 / 自定义赛季，不写基础图鉴
+          const store = buildUserStore(this.data, BASE_DATA, this.lastEditAt);
+          const write = safeSetItem(USER_KEY, JSON.stringify(store));
+          if (!write.ok) {
+            this.saveStatus = 'error';
+            this.saveError = storageErrorMessage(write.error);
+            this.storageNotice = this.saveError;
+            this.storageNoticeType = 'save';
+            this.showToast('本地保存失败，请导出备份或使用云同步', 'error');
+            return;
+          }
+          this.storageAvailable = true;
+          this.saveStatus = 'saved';
+          this.lastSavedAt = new Date().toISOString();
+          this.saveError = '';
+          this.storageNotice = '';
+          this.storageNoticeType = '';
+          safeSetItem(ACTIVE_KEY, this.activeSeasonId);
+          // 旧的完整数据存档已经被轻量用户数据替代，释放空间
+          safeRemoveItem(LEGACY_KEY);
         } catch (err) {
           console.warn('[JCC] 本地保存失败：', err);
-          this.showToast('本地保存失败，请用「导出 JSON」备份', 'error');
+          this.saveStatus = 'error';
+          this.saveError = storageErrorMessage(err);
+          this.storageNotice = this.saveError;
+          this.storageNoticeType = 'save';
+          this.showToast('本地保存失败，请导出备份或使用云同步', 'error');
+        }
+      },
+      flushSave() {
+        clearTimeout(this.saveTimer);
+        this.saveTimer = null;
+        this.saveNow();
+      },
+      onVisibilityChange() {
+        if (document.visibilityState === 'hidden') this.flushSave();
+      },
+      onStorageEvent(event) {
+        if (event.key === USER_KEY && event.newValue) {
+          this.showToast('另一个标签页更新了阵容数据，刷新页面可同步', 'warn');
         }
       },
 
@@ -1040,6 +1465,7 @@
         if (action === 'deleteComp') this.deleteComp(payload);
         else if (action === 'reset') this.resetDefault();
         else if (action === 'replaceImport') this.doReplaceImport(payload);
+        else if (action === 'githubUpload') this.uploadToGithub();
       },
       askReset() {
         this.modal = {
@@ -1231,6 +1657,7 @@
         this.selectedSlot = null;
         if (closeAfter) this.closeModal();
         this.importText = '';
+        this.lastEditAt = new Date().toISOString();
         this.saveNow();
         this.showToast(`已添加 ${added.length} 个赛季`, 'ok');
       },
@@ -1247,6 +1674,7 @@
         this.selectedSlot = null;
         this.closeModal();
         this.importText = '';
+        this.lastEditAt = new Date().toISOString();
         this.saveNow();
         this.showToast(`已替换为 ${seasons.length} 个赛季`, 'ok');
       },
@@ -1302,8 +1730,281 @@
         this.editMode = false;
         this.selectedSlot = null;
         this.closeModal();
+        this.lastEditAt = new Date().toISOString();
         this.saveNow();
         this.showToast('已重置为默认数据', 'ok');
+      },
+
+      // ── GitHub 云同步 ─────────────────────────────────────────────────────
+      openGithubModal() {
+        this.githubForm = { ...this.githubSettings };
+        this.githubShowToken = false;
+        this.githubMessage = '';
+        this.githubMessageType = '';
+        this.modal = { type: 'github' };
+      },
+      currentGithubSettings() {
+        const form = this.githubForm || {};
+        return {
+          owner: String(form.owner || '').trim(),
+          repo: String(form.repo || '').trim(),
+          branch: String(form.branch || 'main').trim() || 'main',
+          path: String(form.path || 'data/user_comps.json').trim() || 'data/user_comps.json',
+          token: String(form.token || '').trim(),
+          autoPull: form.autoPull !== false,
+        };
+      },
+      persistGithubSettings(settings) {
+        this.githubSettings = { ...settings };
+        this.githubForm = { ...settings };
+        const write = safeSetItem(GITHUB_KEY, JSON.stringify(settings));
+        return write.ok;
+      },
+      saveGithubSettings() {
+        const settings = this.currentGithubSettings();
+        if (!settings.owner || !settings.repo || !settings.path) {
+          this.githubMessage = '请填写 GitHub 用户名、仓库名和文件路径';
+          this.githubMessageType = 'error';
+          return;
+        }
+        const ok = this.persistGithubSettings(settings);
+        this.githubMessage = ok ? '设置已保存到本浏览器' : '设置保存失败（浏览器存储不可用），仅本次会话有效';
+        this.githubMessageType = ok ? 'ok' : 'warn';
+        this.showToast(ok ? '云同步设置已保存' : '设置仅本次会话有效', ok ? 'ok' : 'warn');
+      },
+      clearGithubToken() {
+        this.githubForm.token = '';
+        this.githubSettings.token = '';
+        safeSetItem(GITHUB_KEY, JSON.stringify(this.githubSettings));
+        this.githubMessage = 'Token 已清除';
+        this.githubMessageType = 'ok';
+      },
+      encodeGithubPath(path) {
+        return String(path || '')
+          .split('/')
+          .filter(Boolean)
+          .map((part) => encodeURIComponent(part))
+          .join('/');
+      },
+      githubContentsUrl(settings) {
+        return `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(settings.repo)}/contents/${this.encodeGithubPath(settings.path)}`;
+      },
+      githubRawUrl(settings) {
+        return `https://raw.githubusercontent.com/${encodeURIComponent(settings.owner)}/${encodeURIComponent(settings.repo)}/${encodeURIComponent(settings.branch)}/${this.encodeGithubPath(settings.path)}`;
+      },
+      githubHeaders(token) {
+        return {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          Authorization: `Bearer ${token}`,
+        };
+      },
+      async githubError(res) {
+        try {
+          const data = await res.json();
+          return data.message || `HTTP ${res.status}`;
+        } catch (err) {
+          return `HTTP ${res.status}`;
+        }
+      },
+      b64EncodeUnicode(text) {
+        const bytes = new TextEncoder().encode(String(text || ''));
+        let binary = '';
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+        }
+        return btoa(binary);
+      },
+      b64DecodeUnicode(base64) {
+        const binary = atob(String(base64 || '').replace(/\s+/g, ''));
+        const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+        return new TextDecoder().decode(bytes);
+      },
+      normalizeCloudPayload(payload) {
+        if (payload && Array.isArray(payload.seasons)) {
+          const full = normalizeData(payload);
+          if (!full) throw new Error('云端完整数据格式异常');
+          return buildUserStore(full, BASE_DATA);
+        }
+        if (payload && (payload.format === 'jcc-user-data' || payload.seasonComps || payload.customSeasons)) {
+          return normalizeUserStore(payload);
+        }
+        throw new Error('云端 JSON 不是阵容数据格式');
+      },
+      async fetchCloudStore(settings, { useApi = false, allow404 = false } = {}) {
+        if (useApi && settings.token) {
+          const url = `${this.githubContentsUrl(settings)}?ref=${encodeURIComponent(settings.branch)}`;
+          const res = await fetch(url, { headers: this.githubHeaders(settings.token), cache: 'no-store' });
+          if (res.status === 404) {
+            if (allow404) return null;
+            throw new Error('云端文件不存在');
+          }
+          if (!res.ok) throw new Error(await this.githubError(res));
+          const data = await res.json();
+          const text = this.b64DecodeUnicode(data.content || '');
+          return this.normalizeCloudPayload(JSON.parse(text));
+        }
+        const res = await fetch(`${this.githubRawUrl(settings)}?t=${Date.now()}`, { cache: 'no-store' });
+        if (res.status === 404) {
+          if (allow404) return null;
+          throw new Error('云端文件不存在');
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return this.normalizeCloudPayload(await res.json());
+      },
+      askUploadGithub() {
+        const settings = this.currentGithubSettings();
+        if (!settings.owner || !settings.repo || !settings.path) {
+          this.githubMessage = '请先填写用户名、仓库名和文件路径';
+          this.githubMessageType = 'error';
+          return;
+        }
+        if (!settings.token) {
+          this.githubMessage = '上传需要 Personal Access Token（Contents: Read and write）';
+          this.githubMessageType = 'error';
+          return;
+        }
+        this.modal = {
+          type: 'confirm',
+          title: '上传到 GitHub',
+          message: `将覆盖 ${settings.owner}/${settings.repo} 的 ${settings.path}（分支 ${settings.branch}）。上传后该文件对仓库可见。`,
+          confirmText: '覆盖上传',
+          action: 'githubUpload',
+          payload: null,
+        };
+      },
+      async uploadToGithub() {
+        const settings = this.currentGithubSettings();
+        if (!settings.token) {
+          this.githubMessage = '请先填写 Personal Access Token';
+          this.githubMessageType = 'error';
+          return;
+        }
+        this.githubBusy = true;
+        this.githubMessage = '正在上传…';
+        this.githubMessageType = '';
+        try {
+          const store = buildUserStore(this.data, BASE_DATA, this.lastEditAt);
+          store.updatedAt = new Date().toISOString();
+          const content = this.b64EncodeUnicode(JSON.stringify(store, null, 2));
+          let sha = '';
+          const getUrl = `${this.githubContentsUrl(settings)}?ref=${encodeURIComponent(settings.branch)}`;
+          const getRes = await fetch(getUrl, { headers: this.githubHeaders(settings.token), cache: 'no-store' });
+          if (getRes.ok) {
+            const current = await getRes.json();
+            sha = current.sha || '';
+          } else if (getRes.status !== 404) {
+            throw new Error(await this.githubError(getRes));
+          }
+          const body = {
+            message: `chore: sync JCC comps ${new Date().toLocaleString('zh-CN', { hour12: false })}`,
+            content,
+            branch: settings.branch,
+          };
+          if (sha) body.sha = sha;
+          const putRes = await fetch(this.githubContentsUrl(settings), {
+            method: 'PUT',
+            headers: { ...this.githubHeaders(settings.token), 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          if (!putRes.ok) throw new Error(await this.githubError(putRes));
+          const result = await putRes.json();
+          this.persistGithubSettings(settings);
+          this.githubMessage = `已上传 ${countUserComps(store)} 套阵容 · ${result.commit?.html_url || '提交成功'}`;
+          this.githubMessageType = 'ok';
+          this.modal = { type: 'github' };
+          this.showToast('☁️ 已上传到 GitHub', 'ok');
+        } catch (err) {
+          this.githubMessage = `上传失败：${err.message}`;
+          this.githubMessageType = 'error';
+          this.modal = { type: 'github' };
+          this.showToast(`上传失败：${err.message}`, 'error');
+        } finally {
+          this.githubBusy = false;
+        }
+      },
+      async pullFromGithub(auto = false) {
+        const settings = auto ? { ...this.githubSettings } : this.currentGithubSettings();
+        if (!settings.owner || !settings.repo || !settings.path) {
+          if (!auto) {
+            this.githubMessage = '请先填写用户名、仓库名和文件路径';
+            this.githubMessageType = 'error';
+          }
+          return;
+        }
+        if (auto && (!settings.autoPull || settings.autoPull === false)) return;
+        if (!auto) {
+          this.githubBusy = true;
+          this.githubMessage = '正在从 GitHub 拉取…';
+          this.githubMessageType = '';
+        }
+        try {
+          const remote = await this.fetchCloudStore(settings, {
+            useApi: !auto && Boolean(settings.token),
+            allow404: auto,
+          });
+          if (!remote) {
+            if (!auto) {
+              this.githubMessage = '云端文件不存在';
+              this.githubMessageType = 'warn';
+            }
+            return;
+          }
+          const local = buildUserStore(this.data, BASE_DATA, this.lastEditAt);
+          if (auto) {
+            const localHas = hasUserContent(local);
+            const remoteHas = hasUserContent(remote);
+            if (!remoteHas) return;
+            const localTime = this.lastEditAt || this.initialStoreUpdatedAt || local.lastEditAt || '';
+            const remoteTime = remote.updatedAt || '';
+            if (localHas && (!remoteTime || (localTime && remoteTime <= localTime))) return;
+          }
+          // 自动拉取时本地阵容优先（只补充云端独有阵容，绝不覆盖本地编辑）
+          // 手动「从 GitHub 拉取」时云端版本优先，但仍保留本地独有阵容
+          const merged = mergeUserStores(local, remote, !auto);
+          this.applyUserStore(merged);
+          const remoteCount = countUserComps(remote);
+          this.githubMessage = auto
+            ? `已自动合并云端 ${remoteCount} 套阵容`
+            : `已从云端合并 ${remoteCount} 套阵容（本地阵容保留）`;
+          this.githubMessageType = 'ok';
+          if (!auto) this.persistGithubSettings(settings);
+          this.showToast(auto ? '☁️ 已自动合并云端阵容' : '☁️ 已从 GitHub 拉取', 'ok');
+        } catch (err) {
+          if (!auto) {
+            this.githubMessage = `拉取失败：${err.message}${!settings.token ? '（私有仓库请填写 Token）' : ''}`;
+            this.githubMessageType = 'error';
+            this.showToast(`拉取失败：${err.message}`, 'error');
+          } else {
+            console.warn('[JCC] 自动拉取云端阵容失败：', err);
+          }
+        } finally {
+          if (!auto) this.githubBusy = false;
+        }
+      },
+      async autoPullCloud() {
+        const settings = this.githubSettings;
+        if (!settings.autoPull || !settings.owner || !settings.repo || !settings.path) return;
+        await this.pullFromGithub(true);
+      },
+      applyUserStore(store) {
+        const next = hydrateDataFromStore(BASE_DATA, store);
+        this.data = next;
+        if (!next.seasons.some((season) => season.id === this.activeSeasonId)) {
+          this.activeSeasonId = next.defaultSeasonId || next.seasons[0].id;
+        }
+        this.lastEditAt = store.lastEditAt || new Date().toISOString();
+        this.saveNow();
+      },
+      downloadUserStore() {
+        const store = buildUserStore(this.data, BASE_DATA, this.lastEditAt);
+        this.downloadFile(
+          `jcc-user-comps-${this.dateStamp()}.json`,
+          JSON.stringify(store, null, 2),
+          'application/json;charset=utf-8'
+        );
+        this.showToast('已导出用户阵容（云同步 JSON）', 'ok');
       },
     },
   });

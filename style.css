@@ -349,8 +349,97 @@ code {
 
 .top-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  flex: 0 0 auto;
+}
+
+.save-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 9px;
+  border-radius: 99px;
+  border: 1px solid rgba(148, 160, 189, 0.18);
+  background: rgba(148, 160, 189, 0.06);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.save-status.save-saved {
+  color: #7fe0b0;
+  border-color: rgba(84, 192, 138, 0.36);
+  background: rgba(84, 192, 138, 0.08);
+}
+
+.save-status.save-saving {
+  color: var(--gold-soft);
+  border-color: rgba(226, 183, 107, 0.34);
+  background: rgba(226, 183, 107, 0.08);
+}
+
+.save-status.save-error,
+.save-status.save-unavailable {
+  color: #ffb3b3;
+  border-color: rgba(226, 107, 107, 0.44);
+  background: rgba(226, 107, 107, 0.1);
+}
+
+.cloud-btn {
+  border-color: rgba(120, 170, 255, 0.25);
+  color: #b8ccff;
+}
+
+.cloud-btn:hover {
+  border-color: rgba(120, 170, 255, 0.5);
+  background: rgba(90, 140, 255, 0.1);
+  color: #dce7ff;
+}
+
+.storage-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 10px 13px;
+  border: 1px solid rgba(226, 107, 107, 0.38);
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(226, 107, 107, 0.13), rgba(226, 107, 107, 0.045)),
+    rgba(24, 30, 51, 0.9);
+  box-shadow: 0 8px 24px rgba(3, 6, 15, 0.22);
+}
+
+.storage-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.storage-banner-copy b {
+  color: #ffb3b3;
+  font-size: 12px;
+}
+
+.storage-banner-copy span {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.storage-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex: 0 0 auto;
 }
 
@@ -2203,6 +2292,103 @@ code {
   font-size: 12px;
 }
 
+.github-modal {
+  width: min(760px, 100%);
+}
+
+.github-form {
+  grid-template-columns: 1fr 1fr;
+}
+
+.token-label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.token-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.token-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.token-row .btn {
+  flex: 0 0 auto;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 11px;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.checkbox-row input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--gold);
+}
+
+.sync-note {
+  margin: 9px 0 0;
+  color: var(--muted-2);
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+.sync-note b {
+  color: var(--gold-soft);
+}
+
+.sync-message {
+  margin-top: 11px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 160, 189, 0.16);
+  background: rgba(148, 160, 189, 0.06);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+  word-break: break-all;
+}
+
+.sync-message.sync-ok {
+  border-color: rgba(84, 192, 138, 0.36);
+  background: rgba(84, 192, 138, 0.08);
+  color: #9ce8c1;
+}
+
+.sync-message.sync-error {
+  border-color: rgba(226, 107, 107, 0.4);
+  background: rgba(226, 107, 107, 0.09);
+  color: #ffb3b3;
+}
+
+.sync-message.sync-warn {
+  border-color: rgba(230, 179, 75, 0.4);
+  background: rgba(230, 179, 75, 0.08);
+  color: #f5d38c;
+}
+
+.github-actions {
+  margin-top: 14px;
+}
+
 .confirm-modal {
   width: min(440px, 100%);
   text-align: center;
@@ -2411,6 +2597,21 @@ code {
     min-height: 34px;
     padding: 6px 10px;
     font-size: 11px;
+  }
+
+  .save-status {
+    min-height: 26px;
+    padding: 3px 7px;
+    font-size: 9px;
+  }
+
+  .storage-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .storage-banner-actions {
+    justify-content: flex-end;
   }
 
   .hero {

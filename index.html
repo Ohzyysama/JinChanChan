@@ -27,11 +27,25 @@
           </div>
         </div>
         <div class="top-actions">
+          <span class="save-status" :class="'save-' + saveStatus" :title="saveStatusTitle">{{ saveStatusText }}</span>
+          <button class="btn ghost cloud-btn" @click="openGithubModal">☁️ 云同步</button>
           <button class="btn ghost" @click="openManage('export')">数据管理</button>
           <button class="btn ghost" @click="triggerImport">导入</button>
           <button class="btn primary" @click="exportJson">导出 JSON</button>
         </div>
       </header>
+
+      <div v-if="storageNotice" class="storage-banner">
+        <div class="storage-banner-copy">
+          <b>{{ storageBannerTitle }}</b>
+          <span>{{ storageNotice }}</span>
+        </div>
+        <div class="storage-banner-actions">
+          <button class="btn tiny" @click="exportJson">导出备份</button>
+          <button class="btn tiny primary" @click="openGithubModal">☁️ 云同步</button>
+          <button class="icon-btn" aria-label="关闭提示" @click="storageNotice = ''">✕</button>
+        </div>
+      </div>
 
       <!-- ═══════════════════════════ 首页 ═══════════════════════════ -->
       <main v-if="view === 'home'" class="home-view">
@@ -157,7 +171,7 @@
               :readonly="!editMode"
               maxlength="40"
               aria-label="阵容名称"
-              @change="touchComp"
+              @input="touchComp"
             >
             <span class="mode-pill" :class="{ editing: editMode }">{{ editMode ? '编辑模式' : '浏览模式' }}</span>
           </div>
@@ -337,7 +351,7 @@
                 v-model="comp.description"
                 rows="2"
                 placeholder="例如：8人口成型；卡莎无尽 + 羊刀 + 饮血；注意对位..."
-                @change="touchComp"
+                @input="touchComp"
               ></textarea>
             </div>
             <div v-else-if="comp.description" class="comp-notes-readonly">{{ comp.description }}</div>
@@ -476,6 +490,7 @@
             <button class="btn ghost" @click="loadExportText">在文本框中查看</button>
             <button class="btn ghost" @click="copyCurrentJson">复制 JSON</button>
             <button class="btn ghost" @click="downloadJson">下载 JSON</button>
+            <button class="btn ghost" @click="downloadUserStore">下载用户阵容（云同步）</button>
             <button class="btn primary" @click="downloadDefaultJs">下载 defaultData.js</button>
           </div>
           <textarea v-if="showExportText" class="code-area" readonly :value="exportText"></textarea>
@@ -511,6 +526,56 @@
             <button class="btn primary" @click="saveSeason">添加赛季</button>
           </div>
         </template>
+      </div>
+
+      <div v-else-if="modal.type === 'github'" class="modal github-modal">
+        <div class="modal-head">
+          <div>
+            <span class="eyebrow">GITHUB CLOUD</span>
+            <h2>GitHub 云同步设置</h2>
+          </div>
+          <button class="icon-btn" aria-label="关闭" @click="closeModal">✕</button>
+        </div>
+        <p class="modal-note">
+          只把「用户阵容 + 自定义赛季」上传为一个小 JSON 文件；基础图鉴仍由 <code>data/defaultData.js</code> 提供。
+          上传会 Commit 到你的 GitHub 仓库，换设备或清缓存后可以拉回。
+        </p>
+        <div class="form-grid github-form">
+          <label>GitHub 用户名<input v-model.trim="githubForm.owner" placeholder="Ohzyysama"></label>
+          <label>仓库名<input v-model.trim="githubForm.repo" placeholder="JinChanChan"></label>
+          <label>分支<input v-model.trim="githubForm.branch" placeholder="main"></label>
+          <label>文件路径<input v-model.trim="githubForm.path" placeholder="data/user_comps.json"></label>
+        </div>
+        <label class="token-label">
+          Personal Access Token
+          <span class="token-row">
+            <input
+              :type="githubShowToken ? 'text' : 'password'"
+              v-model.trim="githubForm.token"
+              autocomplete="off"
+              placeholder="github_pat_... 或 ghp_..."
+            >
+            <button class="btn tiny" type="button" @click="githubShowToken = !githubShowToken">
+              {{ githubShowToken ? '隐藏' : '显示' }}
+            </button>
+          </span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" v-model="githubForm.autoPull">
+          页面加载时自动拉取公开的云端阵容
+        </label>
+        <p class="sync-note">
+          Token 只保存在本浏览器 localStorage，不会写入导出的阵容数据。建议使用 Fine-grained token，
+          仅授予该仓库 <b>Contents: Read and write</b>；公开仓库的 <code>user_comps.json</code> 对所有人可见。
+        </p>
+        <div v-if="githubMessage" class="sync-message" :class="'sync-' + githubMessageType">{{ githubMessage }}</div>
+        <div class="modal-actions github-actions">
+          <button class="btn ghost" :disabled="githubBusy" @click="saveGithubSettings">保存设置</button>
+          <button class="btn ghost" :disabled="githubBusy" @click="clearGithubToken">清除 Token</button>
+          <button class="btn" :disabled="githubBusy" @click="pullFromGithub(false)">⬇ 从 GitHub 拉取</button>
+          <button class="btn primary" :disabled="githubBusy || !githubForm.token" @click="askUploadGithub">⬆ 上传到 GitHub</button>
+        </div>
+        <p class="modal-foot-note">上传只包含用户阵容与自定义赛季（通常几 KB），不会上传 500KB 的基础图鉴。</p>
       </div>
 
       <div v-else-if="modal.type === 'confirm'" class="modal confirm-modal">
