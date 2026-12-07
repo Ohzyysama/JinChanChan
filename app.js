@@ -1941,7 +1941,7 @@
         }
         try {
           const remote = await this.fetchCloudStore(settings, {
-            useApi: !auto && Boolean(settings.token),
+            useApi: Boolean(settings.token),
             allow404: auto,
           });
           if (!remote) {
