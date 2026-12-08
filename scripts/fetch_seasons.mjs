@@ -160,32 +160,33 @@ const JCC_SUMMON_META = {
     aliases: ['剑魔', '亚托克斯', '地狱偶像'],
     desc: '摇滚恶魔(3)召唤的【地狱偶像】（剑魔）。强度随摇滚恶魔弈子的总星级提升。',
   },
-  '架子鼓': {
-    sourceTrait: '海之歌',
-    hint: '海之歌(3)乐器',
-    desc: '海之歌的可放置乐器，强化邻格友军。',
-  },
-  '手风琴': {
-    sourceTrait: '海之歌',
-    hint: '海之歌(3)乐器',
-    desc: '海之歌的可放置乐器，强化邻格友军。',
-  },
-  '班卓琴': {
-    sourceTrait: '海之歌',
-    hint: '海之歌(3)乐器',
-    desc: '海之歌的可放置乐器，强化邻格友军。',
-  },
-  '小号': {
-    sourceTrait: '海之歌',
-    hint: '海之歌(3)乐器',
-    desc: '海之歌的可放置乐器，强化邻格友军。',
-  },
-  '小提琴': {
-    sourceTrait: '海之歌',
-    hint: '海之歌(3)乐器',
-    desc: '海之歌的可放置乐器，强化邻格友军。',
-  },
 };
+
+// 海之歌(Beach Pop) 的乐器与玛尔扎哈【作曲家】任务里商店的 5 件乐器不是同一套。
+// 海之歌在 3/5 档提供邦戈鼓/排箫，7 档可从当前对局乐器中自选；具体可选池每局不同。
+const JCC_SEA_INSTRUMENTS = [
+  {
+    name: '邦戈鼓',
+    sourceTrait: '海之歌',
+    hint: '海之歌(3)乐器 · 回蓝/伤害增幅',
+    aliases: ['邦戈鼓', 'Bongo', 'bongo'],
+    desc: '海之歌(3)提供的可放置乐器：为邻格友军提供回蓝与伤害增幅。',
+  },
+  {
+    name: '排箫',
+    sourceTrait: '海之歌',
+    hint: '海之歌(5)乐器 · 生命回复',
+    aliases: ['排箫', 'Pan Flute', 'pan flute'],
+    desc: '海之歌(5)提供的可放置乐器：提高邻格友军的生命值回复速率。',
+  },
+  {
+    name: '自选乐器',
+    sourceTrait: '海之歌',
+    hint: '海之歌(7)自选 · 每局不同',
+    aliases: ['自选乐器', '乐器'],
+    desc: '海之歌(7)可从当前对局的乐器中选择一件，提供独特团队效果；每局可选乐器不同。',
+  },
+];
 
 const S1_FALLBACK_CHAMPIONS = [
   { name: '卡莎', title: '虚空之女', cost: 5, traits: ['虚空', '游侠', '潜行者'], icon: 'ASSETS/UX/TFT/ChampionSplashes/TFT_Kaisa.TFT_Set1_KaiSa.dds' },
@@ -1156,7 +1157,7 @@ function processJccItems(rawEquip, rawTraits, traits) {
   return items;
 }
 
-function processJccSummons(rawChess, seasonId) {
+function processJccSummons(rawChess, rawTraits, seasonId) {
   const usedIds = new Set();
   const picked = new Map();
   for (const raw of asArray(rawChess)) {
@@ -1178,6 +1179,23 @@ function processJccSummons(rawChess, seasonId) {
       desc: meta.desc || '',
     };
   });
+
+  const seaTrait = asArray(rawTraits).find((trait) => trait && trait.name === '海之歌');
+  const seaIcon = String(seaTrait?.picture || '');
+  for (const meta of JCC_SEA_INSTRUMENTS) {
+    summons.push({
+      id: makeId(`s${seasonId}-summon`, meta.name, usedIds),
+      name: meta.name,
+      officialName: meta.name,
+      cost: 0,
+      sourceTrait: meta.sourceTrait,
+      hint: meta.hint,
+      avatar: seaIcon,
+      aliases: [...new Set([meta.name, ...(meta.aliases || [])])],
+      desc: meta.desc,
+    });
+  }
+
   summons.sort((a, b) => a.sourceTrait.localeCompare(b.sourceTrait, 'zh-Hans-CN') || a.name.localeCompare(b.name, 'zh-Hans-CN'));
   return summons;
 }
@@ -1200,7 +1218,7 @@ function buildJccSeason(latest, result) {
   const usedTraitNames = new Set(champions.flatMap((champ) => champ.traits));
   const traits = processJccTraits(rawTraits, usedTraitNames);
   const items = processJccItems(rawEquip, rawTraits, traits);
-  const summons = processJccSummons(rawChess, setId);
+  const summons = processJccSummons(rawChess, rawTraits, setId);
   if (!champions.length || !traits.length) {
     throw new Error('JCC 数据清洗后为空');
   }

@@ -1,12 +1,12 @@
 /* 金铲铲 · 阵容工坊 — 自动生成数据
- * 生成时间：2026/12/8 09:45:16
+ * 生成时间：2026/12/8 10:13:12
  * 数据来源：CommunityDragon（云顶之弈简体中文）
  * 重新同步：node scripts/fetch_seasons.mjs
  */
 window.DEFAULT_DATA = {
   "format": "jcc-comp-data",
   "version": 1,
-  "generatedAt": "2026-12-08T01:45:16.099Z",
+  "generatedAt": "2026-12-08T02:13:12.489Z",
   "defaultSeasonId": "s1-spacetime",
   "source": {
     "name": "CommunityDragon",
@@ -1794,8 +1794,8 @@ window.DEFAULT_DATA = {
               ]
             }
           ],
-          "createdAt": "2026-12-08T01:45:16.099Z",
-          "updatedAt": "2026-12-08T01:45:16.099Z"
+          "createdAt": "2026-12-08T02:13:12.488Z",
+          "updatedAt": "2026-12-08T02:13:12.488Z"
         }
       ]
     },
@@ -4378,69 +4378,48 @@ window.DEFAULT_DATA = {
       ],
       "summons": [
         {
-          "id": "s19-summon-班卓琴",
-          "name": "班卓琴",
-          "officialName": "班卓琴",
+          "id": "s19-summon-邦戈鼓",
+          "name": "邦戈鼓",
+          "officialName": "邦戈鼓",
           "cost": 0,
           "sourceTrait": "海之歌",
-          "hint": "海之歌(3)乐器",
-          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_banjo.png",
+          "hint": "海之歌(3)乐器 · 回蓝/伤害增幅",
+          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/trait/s19_trait_icon_oceansong.png",
           "aliases": [
-            "班卓琴"
+            "邦戈鼓",
+            "Bongo",
+            "bongo"
           ],
-          "desc": "海之歌的可放置乐器，强化邻格友军。"
+          "desc": "海之歌(3)提供的可放置乐器：为邻格友军提供回蓝与伤害增幅。"
         },
         {
-          "id": "s19-summon-架子鼓",
-          "name": "架子鼓",
-          "officialName": "架子鼓",
+          "id": "s19-summon-排箫",
+          "name": "排箫",
+          "officialName": "排箫",
           "cost": 0,
           "sourceTrait": "海之歌",
-          "hint": "海之歌(3)乐器",
-          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_drum.png",
+          "hint": "海之歌(5)乐器 · 生命回复",
+          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/trait/s19_trait_icon_oceansong.png",
           "aliases": [
-            "架子鼓"
+            "排箫",
+            "Pan Flute",
+            "pan flute"
           ],
-          "desc": "海之歌的可放置乐器，强化邻格友军。"
+          "desc": "海之歌(5)提供的可放置乐器：提高邻格友军的生命值回复速率。"
         },
         {
-          "id": "s19-summon-手风琴",
-          "name": "手风琴",
-          "officialName": "手风琴",
+          "id": "s19-summon-自选乐器",
+          "name": "自选乐器",
+          "officialName": "自选乐器",
           "cost": 0,
           "sourceTrait": "海之歌",
-          "hint": "海之歌(3)乐器",
-          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_accordian.png",
+          "hint": "海之歌(7)自选 · 每局不同",
+          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/trait/s19_trait_icon_oceansong.png",
           "aliases": [
-            "手风琴"
+            "自选乐器",
+            "乐器"
           ],
-          "desc": "海之歌的可放置乐器，强化邻格友军。"
-        },
-        {
-          "id": "s19-summon-小号",
-          "name": "小号",
-          "officialName": "小号",
-          "cost": 0,
-          "sourceTrait": "海之歌",
-          "hint": "海之歌(3)乐器",
-          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_trumpet.png",
-          "aliases": [
-            "小号"
-          ],
-          "desc": "海之歌的可放置乐器，强化邻格友军。"
-        },
-        {
-          "id": "s19-summon-小提琴",
-          "name": "小提琴",
-          "officialName": "小提琴",
-          "cost": 0,
-          "sourceTrait": "海之歌",
-          "hint": "海之歌(3)乐器",
-          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_jhinviolin.png",
-          "aliases": [
-            "小提琴"
-          ],
-          "desc": "海之歌的可放置乐器，强化邻格友军。"
+          "desc": "海之歌(7)可从当前对局的乐器中选择一件，提供独特团队效果；每局可选乐器不同。"
         },
         {
           "id": "s19-summon-剑魔",

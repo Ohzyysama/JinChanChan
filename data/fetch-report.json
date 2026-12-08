@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T01:45:16.099Z",
+  "generatedAt": "2026-12-08T02:13:12.489Z",
   "results": [
     {
       "id": "s1-spacetime",
@@ -86,7 +86,7 @@
       "champions": 96,
       "traits": 49,
       "items": 60,
-      "summons": 6,
+      "summons": 4,
       "completed": 39,
       "emblems": 21
     }

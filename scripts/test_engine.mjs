@@ -215,9 +215,9 @@ assert('S19 有 K/DA 纹章', s19 && s19.items.some((i) => i.type === 'emblem' &
 assert('S19 阿卡丽保留双形态', s19 && s19.champions.filter((c) => c.name.includes('阿卡丽')).length === 2);
 assert('7 费有独立费用色', engine.costColor(7) !== engine.costColor(5));
 assert('S19 标准成装 + 纹章齐全', s19 && s19.items.filter((i) => i.type === 'completed').length === 39 && s19.items.filter((i) => i.type === 'emblem').length === 21);
-assert('S19 有 6 个召唤物', s19 && s19.summons.length === 6, s19 && `实际 ${s19.summons?.length}`);
+assert('S19 有 4 个召唤物', s19 && s19.summons.length === 4, s19 && `实际 ${s19.summons?.length}`);
 assert('摇滚恶魔召唤剑魔', s19 && s19.summons.some((s) => s.name === '剑魔' && s.sourceTrait === '摇滚恶魔' && s.officialName === '地狱偶像'));
-assert('海之歌包含乐器召唤物', s19 && s19.summons.filter((s) => s.sourceTrait === '海之歌').length >= 5);
+assert('海之歌包含邦戈鼓/排箫', s19 && s19.summons.some((s) => s.name === '邦戈鼓' && s.sourceTrait === '海之歌') && s19.summons.some((s) => s.name === '排箫' && s.sourceTrait === '海之歌'));
 
 console.log(`\n=== 结果：${passed} 通过 / ${failed} 失败 ===\n`);
 if (failed) process.exitCode = 1;
