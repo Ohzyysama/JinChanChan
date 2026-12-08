@@ -126,6 +126,21 @@
               <div v-if="!entry.units.length" class="empty-mini">还没有放置弈子</div>
             </div>
 
+            <div v-if="entry.summons.length" class="comp-summons">
+              <span class="comp-summons-label">召唤物</span>
+              <div
+                v-for="s in entry.summons"
+                :key="s.id"
+                class="mini-summon"
+                :title="s.name + ' · ' + (s.hint || s.sourceTrait)"
+              >
+                <span class="mini-summon-avatar">
+                  <smart-img kind="champ" :src="s.avatar" :name="s.name" :cost="5"></smart-img>
+                </span>
+                <span>{{ s.name }}</span>
+              </div>
+            </div>
+
             <div v-if="entry.traits.length" class="trait-tags">
               <span
                 v-for="t in entry.traits.slice(0, 8)"
@@ -137,7 +152,7 @@
             </div>
 
             <div class="comp-card-foot">
-              <span>{{ entry.units.length }} 名弈子 · {{ entry.activeTraits }} 个激活羁绊</span>
+              <span>{{ entry.units.length }} 名弈子<template v-if="entry.summons.length"> · {{ entry.summons.length }} 召唤物</template> · {{ entry.activeTraits }} 个激活羁绊</span>
               <span class="open-hint">查看 / 编辑 →</span>
             </div>
           </article>
@@ -342,6 +357,47 @@
                 </div>
               </div>
               <div v-else class="trait-empty">放置弈子后，这里会自动统计羁绊人数与激活档位。</div>
+            </div>
+
+            <div v-if="summonGroups.length" class="summon-panel">
+              <div class="summon-panel-head">
+                <div>
+                  <h3>召唤物</h3>
+                  <p>摇滚恶魔 / 海之歌 的特殊单位 · 不占 28 格棋盘、不计入羁绊人数</p>
+                </div>
+                <span class="summon-count">{{ (comp.summons || []).length }} / {{ season.summons.length }}</span>
+              </div>
+              <div class="summon-groups">
+                <div v-for="group in summonGroups" :key="group.trait" class="summon-group">
+                  <div class="summon-group-head">
+                    <span class="summon-source" :class="{ active: isTraitActive(group.trait) }">{{ group.trait }}</span>
+                    <span class="summon-hint">{{ isTraitActive(group.trait) ? '已激活' : '未激活' }}</span>
+                  </div>
+                  <div class="summon-options">
+                    <button
+                      v-for="summon in group.items"
+                      :key="summon.id"
+                      class="summon-option"
+                      :class="{ selected: isSummonSelected(summon.id) }"
+                      :disabled="!editMode"
+                      :title="summon.desc || summon.hint"
+                      @click="toggleSummon(summon)"
+                    >
+                      <span class="summon-avatar">
+                        <smart-img kind="champ" :src="summon.avatar" :name="summon.name" :cost="5"></smart-img>
+                      </span>
+                      <span class="summon-meta">
+                        <b>{{ summon.name }}</b>
+                        <small>{{ summon.officialName && summon.officialName !== summon.name ? summon.officialName : (summon.hint || summon.sourceTrait) }}</small>
+                      </span>
+                      <span class="summon-mark">{{ editMode ? (isSummonSelected(summon.id) ? '✓' : '+') : (isSummonSelected(summon.id) ? '✓' : '') }}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div v-if="!comp.summons || !comp.summons.length" class="summon-empty">
+                还没有加入召唤物；{{ editMode ? '点击上方卡片添加' : '进入编辑模式后可添加' }}。
+              </div>
             </div>
 
             <div v-if="editMode" class="comp-notes">

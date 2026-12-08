@@ -1,12 +1,12 @@
 /* 金铲铲 · 阵容工坊 — 自动生成数据
- * 生成时间：2026/12/6 09:31:15
+ * 生成时间：2026/12/8 09:45:16
  * 数据来源：CommunityDragon（云顶之弈简体中文）
  * 重新同步：node scripts/fetch_seasons.mjs
  */
 window.DEFAULT_DATA = {
   "format": "jcc-comp-data",
   "version": 1,
-  "generatedAt": "2026-12-06T01:31:15.716Z",
+  "generatedAt": "2026-12-08T01:45:16.099Z",
   "defaultSeasonId": "s1-spacetime",
   "source": {
     "name": "CommunityDragon",
@@ -1718,6 +1718,7 @@ window.DEFAULT_DATA = {
           "desc": "携带者获得【潜行者】羁绊。"
         }
       ],
+      "summons": [],
       "comps": [
         {
           "id": "s1-void-douci",
@@ -1793,8 +1794,8 @@ window.DEFAULT_DATA = {
               ]
             }
           ],
-          "createdAt": "2026-12-06T01:31:15.715Z",
-          "updatedAt": "2026-12-06T01:31:15.715Z"
+          "createdAt": "2026-12-08T01:45:16.099Z",
+          "updatedAt": "2026-12-08T01:45:16.099Z"
         }
       ]
     },
@@ -2204,15 +2205,42 @@ window.DEFAULT_DATA = {
           ]
         },
         {
+          "id": "s19-萨勒芬妮-2570",
+          "name": "萨勒芬妮（超级巨星）",
+          "cost": 2,
+          "traits": [
+            "超级巨星"
+          ],
+          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_seraphine_change02.png",
+          "aliases": [
+            "萨勒芬妮",
+            "萨勒芬妮（超级巨星）"
+          ]
+        },
+        {
           "id": "s19-萨勒芬妮-2567",
-          "name": "萨勒芬妮",
+          "name": "萨勒芬妮（独立音乐人）",
           "cost": 2,
           "traits": [
             "独立音乐人"
           ],
           "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_seraphine.png",
           "aliases": [
-            "萨勒芬妮"
+            "萨勒芬妮",
+            "萨勒芬妮（独立音乐人）"
+          ]
+        },
+        {
+          "id": "s19-萨勒芬妮-2569",
+          "name": "萨勒芬妮（明日新星）",
+          "cost": 2,
+          "traits": [
+            "明日新星"
+          ],
+          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_seraphine_change01.png",
+          "aliases": [
+            "萨勒芬妮",
+            "萨勒芬妮（明日新星）"
           ]
         },
         {
@@ -2742,8 +2770,8 @@ window.DEFAULT_DATA = {
           ]
         },
         {
-          "id": "s19-阿卡丽-5551",
-          "name": "阿卡丽（真实伤害）",
+          "id": "s19-阿卡丽-真实伤害-5551",
+          "name": "阿卡丽(真实伤害)",
           "cost": 5,
           "traits": [
             "真实伤害",
@@ -2751,21 +2779,19 @@ window.DEFAULT_DATA = {
           ],
           "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_akali_td.png",
           "aliases": [
-            "阿卡丽",
-            "阿卡丽（真实伤害）"
+            "阿卡丽(真实伤害)"
           ]
         },
         {
-          "id": "s19-阿卡丽-5550",
-          "name": "阿卡丽（K/DA）",
+          "id": "s19-阿卡丽-k-da-5550",
+          "name": "阿卡丽(K/DA)",
           "cost": 5,
           "traits": [
             "K/DA"
           ],
           "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_akali_kda.png",
           "aliases": [
-            "阿卡丽",
-            "阿卡丽（K/DA）"
+            "阿卡丽(K/DA)"
           ]
         },
         {
@@ -2939,8 +2965,8 @@ window.DEFAULT_DATA = {
           ]
         },
         {
-          "id": "s19-塔莉垭-5563",
-          "name": "塔莉垭",
+          "id": "s19-塔莉娅-5563",
+          "name": "塔莉娅",
           "cost": 5,
           "traits": [
             "海之歌",
@@ -2948,7 +2974,7 @@ window.DEFAULT_DATA = {
           ],
           "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_taliyah.png",
           "aliases": [
-            "塔莉垭"
+            "塔莉娅"
           ]
         },
         {
@@ -3100,6 +3126,18 @@ window.DEFAULT_DATA = {
           "name": "唱片大亨",
           "icon": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/trait/s19_trait_icon_recordmogul.png",
           "desc": "现在以及每4回合获得一份【唱片合约】。签约的弈子获得5%伤害增幅，并且其在击杀时会为【蒙多医生】永久提升25生命值。 总生命值：0 下一个合约：0/4 当【录音艺人】被出售或移至备战席时，【唱片合约】会返还。 【录音艺人】被出售或移至备战席时会返还【唱片合约】。",
+          "tiers": [
+            {
+              "minUnits": 1,
+              "style": 6
+            }
+          ]
+        },
+        {
+          "id": "jcc-trait-530",
+          "name": "超级巨星",
+          "icon": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/trait/s19_trait_icon_superstar.png",
+          "desc": "战斗结束后，【萨勒芬妮】会吸引新粉丝，从而为你提供一名随机弈子。 当你将【1】个弈子升至3星时，她会成为“明日新星”，从而升级她的技能并为你带来专属订阅者奖励。 在将【4】个弈子升到3星后，她会成为“超级巨星”！ 3星弈子数量：0【星级】",
           "tiers": [
             {
               "minUnits": 1,
@@ -3484,6 +3522,18 @@ window.DEFAULT_DATA = {
           "name": "马里亚奇",
           "icon": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/trait/s19_trait_icon_mariachi.png",
           "desc": "马里亚奇，一种传统的墨西哥音乐。当【奈德丽】在生命值高于75%时施放技能，她会变身为美洲狮形态并施放【猛扑派对】。否则，她将施放【生命之舞】。 每当她的生命值降至50%以下时，她会跳开并变回人类形态。",
+          "tiers": [
+            {
+              "minUnits": 1,
+              "style": 6
+            }
+          ]
+        },
+        {
+          "id": "jcc-trait-529",
+          "name": "明日新星",
+          "icon": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/trait/s19_trait_icon_risingstar.png",
+          "desc": "战斗结束后，【萨勒芬妮】会吸引新粉丝，从而为你提供一名随机弈子。 当你将【1】个弈子升至3星时，她会成为“明日新星”，从而升级她的技能并为你带来专属订阅者奖励。 在将【4】个弈子升到3星后，她会成为“超级巨星”！ 3星弈子数量：0【星级】",
           "tiers": [
             {
               "minUnits": 1,
@@ -4324,6 +4374,88 @@ window.DEFAULT_DATA = {
           "type": "emblem",
           "grantTrait": "K/DA",
           "desc": "+100生命上限 +10物理加成 +10法术加成 携带者获得【K/DA】特质/职业。"
+        }
+      ],
+      "summons": [
+        {
+          "id": "s19-summon-班卓琴",
+          "name": "班卓琴",
+          "officialName": "班卓琴",
+          "cost": 0,
+          "sourceTrait": "海之歌",
+          "hint": "海之歌(3)乐器",
+          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_banjo.png",
+          "aliases": [
+            "班卓琴"
+          ],
+          "desc": "海之歌的可放置乐器，强化邻格友军。"
+        },
+        {
+          "id": "s19-summon-架子鼓",
+          "name": "架子鼓",
+          "officialName": "架子鼓",
+          "cost": 0,
+          "sourceTrait": "海之歌",
+          "hint": "海之歌(3)乐器",
+          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_drum.png",
+          "aliases": [
+            "架子鼓"
+          ],
+          "desc": "海之歌的可放置乐器，强化邻格友军。"
+        },
+        {
+          "id": "s19-summon-手风琴",
+          "name": "手风琴",
+          "officialName": "手风琴",
+          "cost": 0,
+          "sourceTrait": "海之歌",
+          "hint": "海之歌(3)乐器",
+          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_accordian.png",
+          "aliases": [
+            "手风琴"
+          ],
+          "desc": "海之歌的可放置乐器，强化邻格友军。"
+        },
+        {
+          "id": "s19-summon-小号",
+          "name": "小号",
+          "officialName": "小号",
+          "cost": 0,
+          "sourceTrait": "海之歌",
+          "hint": "海之歌(3)乐器",
+          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_trumpet.png",
+          "aliases": [
+            "小号"
+          ],
+          "desc": "海之歌的可放置乐器，强化邻格友军。"
+        },
+        {
+          "id": "s19-summon-小提琴",
+          "name": "小提琴",
+          "officialName": "小提琴",
+          "cost": 0,
+          "sourceTrait": "海之歌",
+          "hint": "海之歌(3)乐器",
+          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_jhinviolin.png",
+          "aliases": [
+            "小提琴"
+          ],
+          "desc": "海之歌的可放置乐器，强化邻格友军。"
+        },
+        {
+          "id": "s19-summon-剑魔",
+          "name": "剑魔",
+          "officialName": "地狱偶像",
+          "cost": 0,
+          "sourceTrait": "摇滚恶魔",
+          "hint": "摇滚恶魔(3)召唤",
+          "avatar": "https://game.gtimg.cn/images/lol/act/jkzlk/mode19s20/hero/s19_head_infernalidol.png",
+          "aliases": [
+            "剑魔",
+            "地狱偶像",
+            "亚托克斯"
+          ],
+          "desc": "摇滚恶魔(3)召唤的【地狱偶像】（剑魔）。强度随摇滚恶魔弈子的总星级提升。"
         }
       ],
       "comps": []

@@ -150,6 +150,43 @@ const COMMON_ALIASES = {
   '莫甘娜': ['莫甘娜'],
 };
 
+// S19 特殊召唤物：不计入 28 格棋盘 / 羁绊人数，单独在阵容里展示
+const JCC_SUMMON_META = {
+  '地狱偶像': {
+    name: '剑魔',
+    officialName: '地狱偶像',
+    sourceTrait: '摇滚恶魔',
+    hint: '摇滚恶魔(3)召唤',
+    aliases: ['剑魔', '亚托克斯', '地狱偶像'],
+    desc: '摇滚恶魔(3)召唤的【地狱偶像】（剑魔）。强度随摇滚恶魔弈子的总星级提升。',
+  },
+  '架子鼓': {
+    sourceTrait: '海之歌',
+    hint: '海之歌(3)乐器',
+    desc: '海之歌的可放置乐器，强化邻格友军。',
+  },
+  '手风琴': {
+    sourceTrait: '海之歌',
+    hint: '海之歌(3)乐器',
+    desc: '海之歌的可放置乐器，强化邻格友军。',
+  },
+  '班卓琴': {
+    sourceTrait: '海之歌',
+    hint: '海之歌(3)乐器',
+    desc: '海之歌的可放置乐器，强化邻格友军。',
+  },
+  '小号': {
+    sourceTrait: '海之歌',
+    hint: '海之歌(3)乐器',
+    desc: '海之歌的可放置乐器，强化邻格友军。',
+  },
+  '小提琴': {
+    sourceTrait: '海之歌',
+    hint: '海之歌(3)乐器',
+    desc: '海之歌的可放置乐器，强化邻格友军。',
+  },
+};
+
 const S1_FALLBACK_CHAMPIONS = [
   { name: '卡莎', title: '虚空之女', cost: 5, traits: ['虚空', '游侠', '潜行者'], icon: 'ASSETS/UX/TFT/ChampionSplashes/TFT_Kaisa.TFT_Set1_KaiSa.dds' },
   { name: '科加斯', title: '虚空恐惧', cost: 4, traits: ['虚空', '斗士'], icon: 'ASSETS/UX/TFT/ChampionSplashes/TFT_Chogath.dds' },
@@ -1119,6 +1156,32 @@ function processJccItems(rawEquip, rawTraits, traits) {
   return items;
 }
 
+function processJccSummons(rawChess, seasonId) {
+  const usedIds = new Set();
+  const picked = new Map();
+  for (const raw of asArray(rawChess)) {
+    if (!raw || !JCC_SUMMON_META[raw.name]) continue;
+    if (!picked.has(raw.name)) picked.set(raw.name, raw);
+  }
+  const summons = [...picked.entries()].map(([rawName, raw]) => {
+    const meta = JCC_SUMMON_META[rawName];
+    const name = meta.name || rawName;
+    return {
+      id: makeId(`s${seasonId}-summon`, name, usedIds),
+      name,
+      officialName: meta.officialName || rawName,
+      cost: Number(raw.price) || 0,
+      sourceTrait: meta.sourceTrait,
+      hint: meta.hint || meta.sourceTrait,
+      avatar: String(raw.picture || ''),
+      aliases: [...new Set([name, rawName, ...(meta.aliases || [])])],
+      desc: meta.desc || '',
+    };
+  });
+  summons.sort((a, b) => a.sourceTrait.localeCompare(b.sourceTrait, 'zh-Hans-CN') || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+  return summons;
+}
+
 function buildJccSeason(latest, result) {
   const rawChess = result?.[0];
   const rawTraits = result?.[1];
@@ -1137,6 +1200,7 @@ function buildJccSeason(latest, result) {
   const usedTraitNames = new Set(champions.flatMap((champ) => champ.traits));
   const traits = processJccTraits(rawTraits, usedTraitNames);
   const items = processJccItems(rawEquip, rawTraits, traits);
+  const summons = processJccSummons(rawChess, setId);
   if (!champions.length || !traits.length) {
     throw new Error('JCC 数据清洗后为空');
   }
@@ -1155,6 +1219,7 @@ function buildJccSeason(latest, result) {
     champions,
     traits,
     items,
+    summons,
     comps: [],
   };
 }
@@ -1371,10 +1436,11 @@ async function main() {
         champions: jccSeason.champions.length,
         traits: jccSeason.traits.length,
         items: jccSeason.items.length,
+        summons: jccSeason.summons.length,
         completed,
         emblems,
       });
-      console.log(`  ✓ ${jccSeason.tag} ${jccSeason.name}  ${jccSeason.sourceVersion}  ${jccSeason.champions.length} 弈子 / ${jccSeason.traits.length} 羁绊 / ${completed} 成装 / ${emblems} 纹章`);
+      console.log(`  ✓ ${jccSeason.tag} ${jccSeason.name}  ${jccSeason.sourceVersion}  ${jccSeason.champions.length} 弈子 / ${jccSeason.traits.length} 羁绊 / ${jccSeason.summons.length} 召唤物 / ${completed} 成装 / ${emblems} 纹章`);
     } catch (err) {
       report.warnings.push(`金铲铲官方最新赛季拉取失败：${err.message}，将保留旧数据。`);
       console.warn(`  ! 金铲铲官方最新赛季拉取失败：${err.message}`);
@@ -1414,6 +1480,7 @@ async function main() {
     champions: s1Base.champs,
     traits: s1Base.traits,
     items: s1Items,
+    summons: [],
     comps: s1Comp.units.length ? [s1Comp] : [],
   };
   seasons.unshift(s1);

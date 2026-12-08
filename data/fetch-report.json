@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T01:31:15.716Z",
+  "generatedAt": "2026-12-08T01:45:16.099Z",
   "results": [
     {
       "id": "s1-spacetime",
@@ -83,9 +83,10 @@
       "source": "jcc-official",
       "mode": 19,
       "season": 20,
-      "champions": 94,
-      "traits": 47,
+      "champions": 96,
+      "traits": 49,
       "items": 60,
+      "summons": 6,
       "completed": 39,
       "emblems": 21
     }
@@ -106,8 +107,8 @@
       "id": "s19",
       "tag": "S19",
       "name": "棱彩音乐盛典",
-      "champions": 94,
-      "traits": 47,
+      "champions": 96,
+      "traits": 49,
       "items": 60,
       "comps": 0
     },

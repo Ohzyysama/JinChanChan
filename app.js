@@ -146,6 +146,30 @@
     };
   }
 
+  function normalizeSummon(raw, seasonId, index, usedIds) {
+    if (!raw) return null;
+    const source = typeof raw === 'string' ? { name: raw } : raw;
+    const name = String(source.name || '').trim();
+    if (!name) return null;
+    let id = String(source.id || `${seasonId}-summon-${index + 1}`);
+    let suffix = 2;
+    const base = id;
+    while (usedIds.has(id)) id = `${base}-${suffix++}`;
+    usedIds.add(id);
+    const officialName = String(source.officialName || source.title || '').trim();
+    return {
+      id,
+      name,
+      officialName,
+      cost: clampInt(source.cost, 0, 7, 0),
+      sourceTrait: String(source.sourceTrait || '').trim(),
+      hint: String(source.hint || source.sourceTrait || '').trim(),
+      avatar: String(source.avatar || source.icon || ''),
+      aliases: uniqueStrings([name, officialName, ...asArray(source.aliases)]),
+      desc: String(source.desc || ''),
+    };
+  }
+
   function normalizeTrait(raw, index, usedIds) {
     if (!raw) return null;
     const source = typeof raw === 'string' ? { name: raw } : raw;
@@ -221,9 +245,12 @@
       }
       if (slot < 0) continue;
       usedSlots.add(slot);
-      const items = uniqueStrings(
-        asArray(rawUnit.items).map((item) => (item && typeof item === 'object' ? item.id : item))
-      ).filter((itemId) => context.itemIds.has(itemId)).slice(0, 3);
+      // 允许同一个弈子携带多件相同装备（例如 3 把无尽之刃）
+      const items = asArray(rawUnit.items)
+        .map((item) => (item && typeof item === 'object' ? item.id : item))
+        .map((itemId) => String(itemId || ''))
+        .filter((itemId) => context.itemIds.has(itemId))
+        .slice(0, 3);
       units.push({
         slot,
         champId,
@@ -233,11 +260,16 @@
     }
     units.sort((a, b) => a.slot - b.slot);
 
+    const summons = uniqueStrings(
+      asArray(source.summons).map((summon) => (summon && typeof summon === 'object' ? summon.id : summon))
+    ).filter((summonId) => context.summonIds.has(summonId));
+
     return {
       id,
       name: String(source.name || '未命名阵容').trim() || '未命名阵容',
       description: String(source.description || ''),
       units,
+      summons,
       createdAt: String(source.createdAt || now),
       updatedAt: String(source.updatedAt || source.createdAt || now),
     };
@@ -287,9 +319,15 @@
       .map((item, i) => normalizeItem(item, id, i, usedItemIds))
       .filter(Boolean);
 
+    const usedSummonIds = new Set();
+    const summons = asArray(raw.summons)
+      .map((summon, i) => normalizeSummon(summon, id, i, usedSummonIds))
+      .filter(Boolean);
+
     const context = {
       champIds: new Set(champions.map((c) => c.id)),
       itemIds: new Set(items.map((i) => i.id)),
+      summonIds: new Set(summons.map((s) => s.id)),
     };
     const usedCompIds = new Set();
     const comps = asArray(raw.comps)
@@ -306,6 +344,7 @@
       champions,
       traits,
       items,
+      summons,
       comps,
     };
   }
@@ -321,6 +360,7 @@
       champions: [],
       traits: [],
       items: [],
+      summons: [],
       comps: [],
     };
   }
@@ -378,6 +418,7 @@
           items: asArray(unit.items),
         }))
         .sort((a, b) => a.slot - b.slot),
+      summons: asArray(comp.summons),
     };
   }
 
@@ -789,6 +830,18 @@
       itemMap() {
         return new Map(this.season.items.map((i) => [i.id, i]));
       },
+      summonMap() {
+        return new Map(asArray(this.season.summons).map((s) => [s.id, s]));
+      },
+      summonGroups() {
+        const groups = new Map();
+        for (const summon of asArray(this.season.summons)) {
+          const trait = summon.sourceTrait || '其他';
+          if (!groups.has(trait)) groups.set(trait, []);
+          groups.get(trait).push(summon);
+        }
+        return [...groups.entries()].map(([trait, items]) => ({ trait, items }));
+      },
       comp() {
         if (!this.activeCompId) return null;
         return this.season.comps.find((c) => c.id === this.activeCompId) || null;
@@ -827,10 +880,14 @@
             .filter(Boolean)
             .sort((a, b) => a.unit.slot - b.unit.slot);
           const traits = ENGINE.calculateTraits(comp, this.season);
+          const summons = asArray(comp.summons)
+            .map((summonId) => this.summonMap.get(summonId))
+            .filter(Boolean);
           result.push({
             comp,
             units,
             traits,
+            summons,
             activeTraits: traits.filter((t) => t.active).length,
           });
         }
@@ -1145,6 +1202,14 @@
             .toLowerCase();
           if (hay.includes(query)) return true;
         }
+        for (const summonId of asArray(comp.summons)) {
+          const summon = this.summonMap.get(summonId);
+          if (!summon) continue;
+          const hay = [summon.name, summon.officialName, summon.sourceTrait, summon.hint, ...(summon.aliases || [])]
+            .join(' ')
+            .toLowerCase();
+          if (hay.includes(query)) return true;
+        }
         return false;
       },
 
@@ -1195,6 +1260,26 @@
         }
         this.placeChampAt(champ.id, slot);
       },
+      toggleSummon(summon) {
+        if (!this.editMode || !this.comp || !summon) return;
+        if (!Array.isArray(this.comp.summons)) this.comp.summons = [];
+        const index = this.comp.summons.indexOf(summon.id);
+        if (index >= 0) {
+          this.comp.summons.splice(index, 1);
+          this.showToast(`已移除召唤物「${summon.name}」`, 'ok');
+        } else {
+          this.comp.summons.push(summon.id);
+          this.showToast(`已加入召唤物「${summon.name}」`, 'ok');
+        }
+        this.touchComp();
+        this.saveNow();
+      },
+      isSummonSelected(summonId) {
+        return Boolean(this.comp && asArray(this.comp.summons).includes(summonId));
+      },
+      isTraitActive(traitName) {
+        return this.traits.some((trait) => trait.name === traitName && trait.active);
+      },
       equipItemToSlot(itemId, slot) {
         const unit = this.unitAt(slot);
         if (!unit) {
@@ -1234,10 +1319,7 @@
           this.showToast('一个弈子最多装备 3 件装备', 'warn');
           return;
         }
-        if (unit.items.includes(itemId)) {
-          this.showToast('同一弈子不能重复装备同一件装备', 'warn');
-          return;
-        }
+        // 允许重复装备同一件装备（同名装备最多 3 件）
         unit.items.push(itemId);
         this.touchComp();
         this.saveNow();
