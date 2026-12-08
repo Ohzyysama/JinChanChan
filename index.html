@@ -263,6 +263,32 @@
                       </div>
                     </div>
                   </template>
+                  <template v-else-if="cellSummon(cell.slot)">
+                    <div
+                      class="unit-piece summon-piece"
+                      :class="{ selected: selectedSlot === cell.slot, dragging: draggingSummonSlot === cell.slot }"
+                      :style="{ '--cost': '#7fd8d0' }"
+                      :draggable="editMode"
+                      :title="summonTitle(cell.slot)"
+                      @dragstart="onSummonDragStart($event, cell.slot)"
+                      @dragend="onUnitDragEnd"
+                    >
+                      <div class="hex-outer summon-hex">
+                        <div class="hex-inner">
+                          <smart-img
+                            class="unit-img"
+                            kind="champ"
+                            :src="cellSummon(cell.slot).avatar"
+                            :name="cellSummon(cell.slot).name"
+                            :cost="5"
+                          ></smart-img>
+                          <span class="unit-shade"></span>
+                          <span class="summon-badge">召</span>
+                          <span class="summon-board-name">{{ cellSummon(cell.slot).name }}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </template>
                   <template v-else>
                     <div class="empty-hex" :class="{ 'placement-target': selectedSlot === cell.slot }">
                       <div class="empty-hex-inner"><span v-if="editMode">+</span></div>
@@ -273,7 +299,7 @@
             </div>
 
             <div class="board-hint">
-              <span v-if="editMode">拖拽棋子移动 / 交换；点击已装装备卸下；选中棋子后从装备库点上装。</span>
+              <span v-if="editMode">拖拽棋子 / 召唤物移动或交换；点击已装装备卸下；选中棋子后从装备库点上装。</span>
               <span v-else>点击棋子查看信息；进入编辑模式后可拖拽、升星与换装。</span>
               <span v-if="moveFromSlot !== null" class="move-banner">移动模式：点击目标格 · <button class="link-btn" @click="cancelMove">取消</button></span>
             </div>
@@ -298,6 +324,25 @@
                   <button class="btn tiny danger" @click="removeUnit">移除</button>
                 </div>
                 <div v-else class="quick-info">进入编辑模式后可升星、换装与移动。</div>
+              </template>
+              <template v-else-if="selectedSummon">
+                <div class="quick-unit summon-quick">
+                  <div class="quick-avatar summon-quick-avatar">
+                    <smart-img kind="champ" :src="selectedSummon.summon.avatar" :name="selectedSummon.summon.name" :cost="5"></smart-img>
+                  </div>
+                  <div class="quick-meta">
+                    <strong>{{ selectedSummon.summon.name }}</strong>
+                    <span>
+                      {{ selectedSummon.summon.sourceTrait }} 召唤物 ·
+                      {{ selectedSummon.summon.officialName && selectedSummon.summon.officialName !== selectedSummon.summon.name ? selectedSummon.summon.officialName : '不计入羁绊' }}
+                    </span>
+                  </div>
+                </div>
+                <div v-if="editMode" class="quick-actions">
+                  <button class="btn tiny" @click="startMove">{{ moveFromSlot !== null ? '取消移动' : '移动' }}</button>
+                  <button class="btn tiny danger" @click="removeSummon">移除</button>
+                </div>
+                <div v-else class="quick-info">占用棋盘格 · 不计入羁绊人数。</div>
               </template>
               <template v-else>
                 <div class="quick-unit empty-slot">
@@ -363,9 +408,9 @@
               <div class="summon-panel-head">
                 <div>
                   <h3>召唤物</h3>
-                  <p>摇滚恶魔 / 海之歌 的特殊单位 · 不占 28 格棋盘、不计入羁绊人数</p>
+                  <p>摇滚恶魔 / 海之歌 的特殊单位 · 可放到棋盘并自由移动、不计入羁绊人数</p>
                 </div>
-                <span class="summon-count">{{ (comp.summons || []).length }} / {{ season.summons.length }}</span>
+                <span class="summon-count">已放置 {{ placedSummonCount }} / {{ season.summons.length }}</span>
               </div>
               <div class="summon-groups">
                 <div v-for="group in summonGroups" :key="group.trait" class="summon-group">
@@ -378,9 +423,11 @@
                       v-for="summon in group.items"
                       :key="summon.id"
                       class="summon-option"
-                      :class="{ selected: isSummonSelected(summon.id) }"
+                      :class="{ selected: isSummonSelected(summon.id), placed: isSummonPlaced(summon.id) }"
                       :disabled="!editMode"
+                      :draggable="editMode"
                       :title="summon.desc || summon.hint"
+                      @dragstart="onSummonOptionDragStart($event, summon)"
                       @click="toggleSummon(summon)"
                     >
                       <span class="summon-avatar">
@@ -388,16 +435,19 @@
                       </span>
                       <span class="summon-meta">
                         <b>{{ summon.name }}</b>
-                        <small>{{ summon.officialName && summon.officialName !== summon.name ? summon.officialName : (summon.hint || summon.sourceTrait) }}</small>
+                        <small v-if="isSummonPlaced(summon.id)">已放置 · 第 {{ summonSlot(summon.id) + 1 }} 格</small>
+                        <small v-else-if="isSummonSelected(summon.id)">未放置</small>
+                        <small v-else>{{ summon.officialName && summon.officialName !== summon.name ? summon.officialName : (summon.hint || summon.sourceTrait) }}</small>
                       </span>
-                      <span class="summon-mark">{{ editMode ? (isSummonSelected(summon.id) ? '✓' : '+') : (isSummonSelected(summon.id) ? '✓' : '') }}</span>
+                      <span class="summon-mark">{{ isSummonPlaced(summon.id) ? '✓' : (editMode ? '+' : (isSummonSelected(summon.id) ? '·' : '')) }}</span>
                     </button>
                   </div>
                 </div>
               </div>
               <div v-if="!comp.summons || !comp.summons.length" class="summon-empty">
-                还没有加入召唤物；{{ editMode ? '点击上方卡片添加' : '进入编辑模式后可添加' }}。
+                还没有加入召唤物；{{ editMode ? '点击卡片放到选中空格/首个空位，或直接拖到棋盘' : '进入编辑模式后点击或拖到棋盘' }}。
               </div>
+              <div v-else class="summon-tip">棋盘上的召唤物可直接拖拽换位；点击已放入的召唤物卡片可从阵容移除。</div>
             </div>
 
             <div v-if="editMode" class="comp-notes">

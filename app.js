@@ -260,9 +260,26 @@
     }
     units.sort((a, b) => a.slot - b.slot);
 
-    const summons = uniqueStrings(
-      asArray(source.summons).map((summon) => (summon && typeof summon === 'object' ? summon.id : summon))
-    ).filter((summonId) => context.summonIds.has(summonId));
+    // 召唤物也占用棋盘格；旧版字符串数组会自动放到空闲格
+    const summons = [];
+    const usedSummonIds = new Set();
+    for (const rawSummon of asArray(source.summons)) {
+      const summonId = String(rawSummon && typeof rawSummon === 'object' ? rawSummon.id : rawSummon || '');
+      if (!context.summonIds.has(summonId) || usedSummonIds.has(summonId)) continue;
+      usedSummonIds.add(summonId);
+      let slot = rawSummon && typeof rawSummon === 'object' ? Number(rawSummon.slot) : NaN;
+      if (!Number.isInteger(slot) || slot < 0 || slot > 27 || usedSlots.has(slot)) {
+        slot = -1;
+        for (let s = 0; s < 28; s++) {
+          if (!usedSlots.has(s)) {
+            slot = s;
+            break;
+          }
+        }
+      }
+      if (slot >= 0) usedSlots.add(slot);
+      summons.push({ id: summonId, slot: slot >= 0 ? slot : null });
+    }
 
     return {
       id,
@@ -788,6 +805,7 @@
         selectedSlot: null,
         moveFromSlot: null,
         draggingSlot: null,
+        draggingSummonSlot: null,
         dragOverSlot: null,
         toast: null,
         toastTimer: null,
@@ -881,7 +899,12 @@
             .sort((a, b) => a.unit.slot - b.unit.slot);
           const traits = ENGINE.calculateTraits(comp, this.season);
           const summons = asArray(comp.summons)
-            .map((summonId) => this.summonMap.get(summonId))
+            .map((entry) => {
+              if (!entry) return null;
+              const summonId = typeof entry === 'object' ? entry.id : entry;
+              const summon = this.summonMap.get(summonId);
+              return summon ? { ...summon, slot: typeof entry === 'object' ? entry.slot : null } : null;
+            })
             .filter(Boolean);
           result.push({
             comp,
@@ -945,8 +968,18 @@
         if (!champ) return null;
         return { unit, champ, slot: this.selectedSlot };
       },
+      selectedSummon() {
+        if (!this.comp || this.selectedSlot == null) return null;
+        const entry = this.summonEntryAt(this.selectedSlot);
+        if (!entry) return null;
+        const summon = this.summonMap.get(entry.id);
+        return summon ? { entry, summon, slot: this.selectedSlot } : null;
+      },
       selectedEmpty() {
-        return this.selectedSlot != null && !this.selectedUnit;
+        return this.selectedSlot != null && !this.selectedUnit && !this.selectedSummon;
+      },
+      placedSummonCount() {
+        return asArray(this.comp && this.comp.summons).filter((entry) => entry && entry.slot != null).length;
       },
       seasonCompCount() {
         return this.season.comps.length;
@@ -1202,8 +1235,8 @@
             .toLowerCase();
           if (hay.includes(query)) return true;
         }
-        for (const summonId of asArray(comp.summons)) {
-          const summon = this.summonMap.get(summonId);
+        for (const entry of asArray(comp.summons)) {
+          const summon = this.summonMap.get(entry && typeof entry === 'object' ? entry.id : entry);
           if (!summon) continue;
           const hay = [summon.name, summon.officialName, summon.sourceTrait, summon.hint, ...(summon.aliases || [])]
             .join(' ')
@@ -1219,7 +1252,7 @@
           this.performMove(this.moveFromSlot, slot);
           return;
         }
-        if (this.unitAt(slot)) {
+        if (this.unitAt(slot) || this.summonEntryAt(slot)) {
           this.selectedSlot = slot;
           return;
         }
@@ -1232,6 +1265,9 @@
       firstEmptySlot() {
         if (!this.comp) return null;
         const used = new Set(this.comp.units.map((u) => u.slot));
+        for (const entry of asArray(this.comp.summons)) {
+          if (entry && entry.slot != null) used.add(entry.slot);
+        }
         const order = [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 7, 8, 9, 10, 11, 12, 13, 0, 1, 2, 3, 4, 5, 6];
         for (const slot of order) if (!used.has(slot)) return slot;
         return null;
@@ -1241,8 +1277,8 @@
         const champ = this.champMap.get(champId);
         if (!champ) return;
         if (slot == null || slot < 0 || slot > 27) return;
-        if (this.unitAt(slot)) {
-          this.showToast('这个位置已经有弈子了', 'warn');
+        if (this.unitAt(slot) || this.summonEntryAt(slot)) {
+          this.showToast('这个位置已经有单位了', 'warn');
           return;
         }
         this.comp.units.push({ slot, champId, star: 1, items: [] });
@@ -1253,29 +1289,97 @@
       pickChamp(champ) {
         if (!this.editMode) return;
         let slot = this.selectedSlot;
-        if (slot == null || this.unitAt(slot)) slot = this.firstEmptySlot();
+        if (slot == null || this.unitAt(slot) || this.summonEntryAt(slot)) slot = this.firstEmptySlot();
         if (slot == null) {
-          this.showToast('棋盘已满，先移除一个弈子吧', 'warn');
+          this.showToast('棋盘已满，先移除一个单位吧', 'warn');
           return;
         }
         this.placeChampAt(champ.id, slot);
       },
+      summonEntry(summonId) {
+        if (!this.comp) return null;
+        return asArray(this.comp.summons).find((entry) => entry && entry.id === summonId) || null;
+      },
+      summonEntryAt(slot) {
+        if (!this.comp) return null;
+        return asArray(this.comp.summons).find((entry) => entry && entry.slot === slot) || null;
+      },
+      cellSummon(slot) {
+        const entry = this.summonEntryAt(slot);
+        return entry ? this.summonMap.get(entry.id) || null : null;
+      },
+      summonSlot(summonId) {
+        const entry = this.summonEntry(summonId);
+        return entry && entry.slot != null ? entry.slot : null;
+      },
+      isSummonSelected(summonId) {
+        return Boolean(this.summonEntry(summonId));
+      },
+      isSummonPlaced(summonId) {
+        const entry = this.summonEntry(summonId);
+        return Boolean(entry && entry.slot != null);
+      },
+      summonTitle(slot) {
+        const summon = this.cellSummon(slot);
+        if (!summon) return '';
+        return `${summon.name} · ${summon.sourceTrait}召唤物\n${summon.desc || summon.hint || ''}`;
+      },
       toggleSummon(summon) {
         if (!this.editMode || !this.comp || !summon) return;
         if (!Array.isArray(this.comp.summons)) this.comp.summons = [];
-        const index = this.comp.summons.indexOf(summon.id);
-        if (index >= 0) {
+        const entry = this.summonEntry(summon.id);
+        if (entry) {
+          const index = this.comp.summons.indexOf(entry);
           this.comp.summons.splice(index, 1);
+          if (this.selectedSlot != null && this.selectedSlot === entry.slot) this.selectedSlot = null;
+          this.touchComp();
+          this.saveNow();
           this.showToast(`已移除召唤物「${summon.name}」`, 'ok');
-        } else {
-          this.comp.summons.push(summon.id);
-          this.showToast(`已加入召唤物「${summon.name}」`, 'ok');
+          return;
         }
+        let slot = this.selectedSlot;
+        if (slot == null || this.unitAt(slot) || this.summonEntryAt(slot)) slot = this.firstEmptySlot();
+        if (slot == null) {
+          this.showToast('棋盘已满，先移除一个单位吧', 'warn');
+          return;
+        }
+        this.comp.summons.push({ id: summon.id, slot });
+        this.selectedSlot = slot;
         this.touchComp();
         this.saveNow();
+        this.showToast(`已把召唤物「${summon.name}」放到棋盘`, 'ok');
       },
-      isSummonSelected(summonId) {
-        return Boolean(this.comp && asArray(this.comp.summons).includes(summonId));
+      placeSummonAt(summonId, slot) {
+        if (!this.editMode || !this.comp) return;
+        const summon = this.summonMap.get(summonId);
+        if (!summon || slot == null || slot < 0 || slot > 27) return;
+        const entry = this.summonEntry(summonId);
+        if (entry && entry.slot != null) {
+          this.performMove(entry.slot, slot);
+          return;
+        }
+        if (this.unitAt(slot) || this.summonEntryAt(slot)) {
+          this.showToast('这个位置已经有单位了', 'warn');
+          return;
+        }
+        if (entry) entry.slot = slot;
+        else this.comp.summons.push({ id: summonId, slot });
+        this.selectedSlot = slot;
+        this.touchComp();
+        this.saveNow();
+        this.showToast(`已把召唤物「${summon.name}」放到棋盘`, 'ok');
+      },
+      removeSummon() {
+        if (!this.editMode || !this.comp || !this.selectedSummon) return;
+        const summon = this.selectedSummon.summon;
+        const entry = this.selectedSummon.entry;
+        const index = asArray(this.comp.summons).indexOf(entry);
+        if (index >= 0) this.comp.summons.splice(index, 1);
+        this.selectedSlot = null;
+        this.moveFromSlot = null;
+        this.touchComp();
+        this.saveNow();
+        this.showToast(`已移除召唤物「${summon.name}」`, 'ok');
       },
       isTraitActive(traitName) {
         return this.traits.some((trait) => trait.name === traitName && trait.active);
@@ -1360,7 +1464,7 @@
         this.saveNow();
       },
       startMove() {
-        if (!this.editMode || !this.selectedUnit) return;
+        if (!this.editMode || (!this.selectedUnit && !this.selectedSummon)) return;
         if (this.moveFromSlot !== null) {
           this.moveFromSlot = null;
           return;
@@ -1375,10 +1479,14 @@
         this.moveFromSlot = null;
         if (!this.editMode || from == null || to == null || from === to) return;
         const fromUnit = this.unitAt(from);
-        if (!fromUnit) return;
+        const fromSummon = this.summonEntryAt(from);
+        if (!fromUnit && !fromSummon) return;
         const toUnit = this.unitAt(to);
+        const toSummon = this.summonEntryAt(to);
         if (toUnit) toUnit.slot = from;
-        fromUnit.slot = to;
+        if (toSummon) toSummon.slot = from;
+        if (fromUnit) fromUnit.slot = to;
+        if (fromSummon) fromSummon.slot = to;
         this.selectedSlot = to;
         this.touchComp();
         this.saveNow();
@@ -1404,8 +1512,34 @@
           /* ignore */
         }
       },
+      onSummonDragStart(event, slot) {
+        if (!this.editMode) {
+          event.preventDefault();
+          return;
+        }
+        this.draggingSummonSlot = slot;
+        try {
+          event.dataTransfer.setData('text/plain', `summon:${slot}`);
+          event.dataTransfer.effectAllowed = 'move';
+        } catch (err) {
+          /* ignore */
+        }
+      },
+      onSummonOptionDragStart(event, summon) {
+        if (!this.editMode) {
+          event.preventDefault();
+          return;
+        }
+        try {
+          event.dataTransfer.setData('text/plain', `summon-add:${summon.id}`);
+          event.dataTransfer.effectAllowed = 'copy';
+        } catch (err) {
+          /* ignore */
+        }
+      },
       onUnitDragEnd() {
         this.draggingSlot = null;
+        this.draggingSummonSlot = null;
         this.dragOverSlot = null;
       },
       onChampDragStart(event, champ) {
@@ -1436,6 +1570,7 @@
         event.preventDefault();
         const raw = event.dataTransfer.getData('text/plain') || event.dataTransfer.getData('text');
         this.draggingSlot = null;
+        this.draggingSummonSlot = null;
         this.dragOverSlot = null;
         if (!raw || !this.editMode) return;
         const separator = raw.indexOf(':');
@@ -1444,6 +1579,8 @@
         if (kind === 'champ') this.placeChampAt(value, slot);
         else if (kind === 'item') this.equipItemToSlot(value, slot);
         else if (kind === 'unit') this.performMove(Number(value), slot);
+        else if (kind === 'summon') this.performMove(Number(value), slot);
+        else if (kind === 'summon-add') this.placeSummonAt(value, slot);
       },
 
       // ── 持久化 ────────────────────────────────────────────────────────────
