@@ -1286,7 +1286,9 @@ function collectCdragonSets(snapshots) {
 async function main() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const args = new Set(process.argv.slice(2));
-  const skipHistory = args.has('--no-history');
+  // 默认只同步并输出当前金铲铲 S19；--with-legacy 才抓取 CommunityDragon / 历史赛季 / S1 示例
+  const withLegacy = args.has('--with-legacy') || args.has('--history') || args.has('--audit');
+  const skipHistory = args.has('--no-history') || !withLegacy;
   const skipJcc = args.has('--no-jcc');
   const audit = args.has('--audit');
   let historyEntries;
@@ -1347,41 +1349,43 @@ async function main() {
     }
   }
 
-  // 最新赛季：同时检查 latest 与 pbe，自动取编号最高的标准赛季
+  // 最新赛季：同时检查 latest 与 pbe，自动取编号最高的标准赛季（仅 --with-legacy）
   const cdragonSnapshots = [];
-  for (const env of ['latest', 'pbe']) {
-    try {
-      console.log(`· 拉取 CommunityDragon ${env} …`);
-      const snapshot = await loadSnapshot(env);
-      cdragonSnapshots.push({ env, snapshot });
-      if (audit) auditSnapshot(env, snapshot);
-    } catch (err) {
-      report.warnings.push(`CommunityDragon ${env} 拉取失败：${err.message}`);
-      console.warn(`  ! ${env} 拉取失败：${err.message}`);
+  if (withLegacy) {
+    for (const env of ['latest', 'pbe']) {
+      try {
+        console.log(`· 拉取 CommunityDragon ${env} …`);
+        const snapshot = await loadSnapshot(env);
+        cdragonSnapshots.push({ env, snapshot });
+        if (audit) auditSnapshot(env, snapshot);
+      } catch (err) {
+        report.warnings.push(`CommunityDragon ${env} 拉取失败：${err.message}`);
+        console.warn(`  ! ${env} 拉取失败：${err.message}`);
+      }
     }
-  }
 
-  if (cdragonSnapshots.length) {
-    const combined = collectCdragonSets(cdragonSnapshots);
-    const latestSets = combined.slice(0, 2);
-    for (let i = 0; i < latestSets.length; i++) {
-      const item = latestSets[i];
-      console.log(`  · 自动识别最新赛季：${item.env} / ${item.set.mutator} (#${item.number})`);
-      fetched.push({
-        kind: 'latest',
-        set: item.set,
-        version: item.env,
-        snapshot: item.snapshot,
-        isLatest: i === 0,
-        env: item.env,
-      });
+    if (cdragonSnapshots.length) {
+      const combined = collectCdragonSets(cdragonSnapshots);
+      const latestSets = combined.slice(0, 2);
+      for (let i = 0; i < latestSets.length; i++) {
+        const item = latestSets[i];
+        console.log(`  · 自动识别最新赛季：${item.env} / ${item.set.mutator} (#${item.number})`);
+        fetched.push({
+          kind: 'latest',
+          set: item.set,
+          version: item.env,
+          snapshot: item.snapshot,
+          isLatest: i === 0,
+          env: item.env,
+        });
+      }
     }
-  }
 
-  // 如果最新快照可用但没有拿到成装池，则从最新快照提取
-  if (!standardFallback.length && cdragonSnapshots.length) {
-    standardFallback = extractStandardItems(cdragonSnapshots[0].snapshot, cdragonSnapshots[0].env);
-    standardFallbackVersion = cdragonSnapshots[0].env;
+    // 如果最新快照可用但没有拿到成装池，则从最新快照提取
+    if (!standardFallback.length && cdragonSnapshots.length) {
+      standardFallback = extractStandardItems(cdragonSnapshots[0].snapshot, cdragonSnapshots[0].env);
+      standardFallbackVersion = cdragonSnapshots[0].env;
+    }
   }
 
   // 处理抓取到的赛季
@@ -1465,7 +1469,8 @@ async function main() {
     }
   }
 
-  // 拉取旧版 S1 数据（用于真实头像与羁绊图标）
+  // 拉取旧版 S1 数据（用于真实头像与羁绊图标，仅 --with-legacy）
+  if (withLegacy) {
   let oldSet1 = null;
   try {
     console.log(`\n· 拉取 S1 时空裂痕参考数据  ${SET1_VERSION} …`);
@@ -1516,16 +1521,28 @@ async function main() {
     comps: s1.comps.length,
   });
   console.log(`  ✓ S1 时空裂痕  ${s1.champions.length} 弈子 / ${s1.traits.length} 羁绊 / ${s1.items.length} 装备 / ${s1.comps.length} 示例阵容`);
+  }
 
   // 失败赛季：保留旧数据兜底
   const presentIds = new Set(seasons.map((s) => s.id));
-  for (const old of existing) {
-    if (!old || !old.id || presentIds.has(old.id)) continue;
-    if (!Array.isArray(old.champions) || !Array.isArray(old.traits)) continue;
-    seasons.push(old);
-    presentIds.add(old.id);
-    report.warnings.push(`${old.tag || old.id} 本次未更新，已保留上一次的静态数据。`);
-    console.log(`  ↺ 保留旧赛季 ${old.tag || old.id} ${old.name || ''}`);
+  if (withLegacy) {
+    for (const old of existing) {
+      if (!old || !old.id || presentIds.has(old.id)) continue;
+      if (!Array.isArray(old.champions) || !Array.isArray(old.traits)) continue;
+      seasons.push(old);
+      presentIds.add(old.id);
+      report.warnings.push(`${old.tag || old.id} 本次未更新，已保留上一次的静态数据。`);
+      console.log(`  ↺ 保留旧赛季 ${old.tag || old.id} ${old.name || ''}`);
+    }
+  } else if (!seasons.some((season) => season.tag === 'S19' || season.id === 's19')) {
+    // 只保留当前 S19：S19 官方抓取失败时，回退到旧 S19，不恢复其他赛季
+    const oldS19 = existing.find((season) => season && (season.tag === 'S19' || season.id === 's19'));
+    if (oldS19 && Array.isArray(oldS19.champions) && Array.isArray(oldS19.traits)) {
+      seasons.push(oldS19);
+      presentIds.add(oldS19.id);
+      report.warnings.push('S19 官方数据本次拉取失败，已保留上一次的 S19 静态数据。');
+      console.log('  ↺ 保留旧 S19 数据');
+    }
   }
 
   // Tab 顺序：S1 经典示例 → 最新 → 上一赛季 → 经典历史赛季
@@ -1536,22 +1553,30 @@ async function main() {
   };
   seasons.sort((a, b) => seasonOrder(b) - seasonOrder(a));
 
+  const s19Season = seasons.find((season) => season.tag === 'S19' || season.id === 's19');
+  const defaultSeasonId = s19Season ? s19Season.id : (seasons[0] ? seasons[0].id : 's19');
   const data = {
     format: 'jcc-comp-data',
     version: 1,
     generatedAt: new Date().toISOString(),
-    defaultSeasonId: 's1-spacetime',
-    source: {
-      name: 'CommunityDragon',
-      latest: LATEST_URL,
-      latestVersion: 'latest',
-      set1: SET1_URL,
-    },
+    defaultSeasonId,
+    source: withLegacy
+      ? {
+        name: 'CommunityDragon + 金铲铲官方资料库',
+        latest: LATEST_URL,
+        latestVersion: 'latest',
+        set1: SET1_URL,
+      }
+      : {
+        name: '金铲铲官方资料库',
+        jcc: JCC_BASIC_CONFIG_URL,
+      },
     seasons,
   };
 
   const nowText = new Date().toLocaleString('zh-CN', { hour12: false });
-  const output = `/* 金铲铲 · 阵容工坊 — 自动生成数据\n * 生成时间：${nowText}\n * 数据来源：CommunityDragon（云顶之弈简体中文）\n * 重新同步：node scripts/fetch_seasons.mjs\n */\nwindow.DEFAULT_DATA = ${JSON.stringify(data, null, 2)};\n`;
+  const sourceText = withLegacy ? '金铲铲官方资料库 + CommunityDragon' : '金铲铲官方资料库';
+  const output = `/* 金铲铲 · 阵容工坊 — 自动生成数据\n * 生成时间：${nowText}\n * 数据来源：${sourceText}\n * 重新同步：node scripts/fetch_seasons.mjs\n */\nwindow.DEFAULT_DATA = ${JSON.stringify(data, null, 2)};\n`;
   fs.writeFileSync(OUT_FILE, output, 'utf8');
 
   report.generatedAt = data.generatedAt;

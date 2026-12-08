@@ -1,79 +1,6 @@
 {
-  "generatedAt": "2026-12-08T02:13:12.489Z",
+  "generatedAt": "2026-12-08T02:20:31.322Z",
   "results": [
-    {
-      "id": "s1-spacetime",
-      "tag": "S1",
-      "name": "时空裂痕",
-      "version": "9.22",
-      "status": "ok",
-      "champions": 57,
-      "traits": 24,
-      "items": 61,
-      "completed": 37,
-      "emblems": 24,
-      "comps": 1
-    },
-    {
-      "id": "s12",
-      "tag": "S12",
-      "name": "魔法大乱斗",
-      "version": "14.17",
-      "status": "ok",
-      "champions": 60,
-      "traits": 27,
-      "items": 59,
-      "completed": 37,
-      "emblems": 22
-    },
-    {
-      "id": "s11",
-      "tag": "S11",
-      "name": "画之灵",
-      "version": "14.8",
-      "status": "ok",
-      "champions": 61,
-      "traits": 27,
-      "items": 59,
-      "completed": 37,
-      "emblems": 22
-    },
-    {
-      "id": "s10",
-      "tag": "S10",
-      "name": "强音争霸",
-      "version": "14.3",
-      "status": "ok",
-      "champions": 60,
-      "traits": 29,
-      "items": 61,
-      "completed": 37,
-      "emblems": 24
-    },
-    {
-      "id": "s18",
-      "tag": "S18",
-      "name": "云顶最新",
-      "version": "latest",
-      "status": "ok",
-      "champions": 64,
-      "traits": 33,
-      "items": 57,
-      "completed": 37,
-      "emblems": 20
-    },
-    {
-      "id": "s17",
-      "tag": "S17",
-      "name": "云顶上一赛季",
-      "version": "latest",
-      "status": "ok",
-      "champions": 64,
-      "traits": 36,
-      "items": 58,
-      "completed": 37,
-      "emblems": 21
-    },
     {
       "id": "s19",
       "tag": "S19",
@@ -92,17 +19,8 @@
     }
   ],
   "warnings": [],
-  "defaultSeasonId": "s1-spacetime",
+  "defaultSeasonId": "s19",
   "seasons": [
-    {
-      "id": "s1-spacetime",
-      "tag": "S1",
-      "name": "时空裂痕",
-      "champions": 57,
-      "traits": 24,
-      "items": 61,
-      "comps": 1
-    },
     {
       "id": "s19",
       "tag": "S19",
@@ -110,51 +28,6 @@
       "champions": 96,
       "traits": 49,
       "items": 60,
-      "comps": 0
-    },
-    {
-      "id": "s18",
-      "tag": "S18",
-      "name": "云顶最新",
-      "champions": 64,
-      "traits": 33,
-      "items": 57,
-      "comps": 0
-    },
-    {
-      "id": "s17",
-      "tag": "S17",
-      "name": "云顶上一赛季",
-      "champions": 64,
-      "traits": 36,
-      "items": 58,
-      "comps": 0
-    },
-    {
-      "id": "s12",
-      "tag": "S12",
-      "name": "魔法大乱斗",
-      "champions": 60,
-      "traits": 27,
-      "items": 59,
-      "comps": 0
-    },
-    {
-      "id": "s11",
-      "tag": "S11",
-      "name": "画之灵",
-      "champions": 61,
-      "traits": 27,
-      "items": 59,
-      "comps": 0
-    },
-    {
-      "id": "s10",
-      "tag": "S10",
-      "name": "强音争霸",
-      "champions": 60,
-      "traits": 29,
-      "items": 61,
       "comps": 0
     }
   ]

@@ -37,32 +37,8 @@ function loadDefaultData() {
 
 console.log('\n=== 金铲铲 · 阵容工坊 引擎测试 ===\n');
 
-// ── 1. 内置 S1「虚空斗刺」示例 ─────────────────────────────────────────────
-console.log('1) S1 虚空斗刺示例阵容');
-const data = loadDefaultData();
-const s1 = data.seasons.find((s) => s.id === 's1-spacetime');
-const comp = s1.comps.find((c) => c.name === '虚空斗刺');
-const s1Traits = engine.calculateTraits(comp, s1);
-const countMap = Object.fromEntries(s1Traits.map((t) => [t.name, t.count]));
-
-assert('上场弈子为 8 个', comp.units.length === 8, `实际 ${comp.units.length}`);
-assert('4 虚空', countMap['虚空'] === 4, `实际 ${countMap['虚空']}`);
-assert('4 斗士', countMap['斗士'] === 4, `实际 ${countMap['斗士']}`);
-assert('3 潜行者', countMap['潜行者'] === 3, `实际 ${countMap['潜行者']}`);
-assert('2 游侠', countMap['游侠'] === 2, `实际 ${countMap['游侠']}`);
-assert('1 机器人', countMap['机器人'] === 1, `实际 ${countMap['机器人']}`);
-assert('1 豪侠', countMap['豪侠'] === 1, `实际 ${countMap['豪侠']}`);
-const activeNames = s1Traits.filter((t) => t.active).map((t) => t.name);
-assert('虚空 4 人已激活', activeNames.includes('虚空'), activeNames.join(','));
-assert('斗士 4 人已激活', activeNames.includes('斗士'), activeNames.join(','));
-assert('潜行者 3 人已激活', activeNames.includes('潜行者'), activeNames.join(','));
-assert('游侠 2 人已激活', activeNames.includes('游侠'), activeNames.join(','));
-assert('机器人 1 人已激活（独特档）', activeNames.includes('机器人'), activeNames.join(','));
-assert('豪侠 1 人未激活（档位 3）', !activeNames.includes('豪侠'), activeNames.join(','));
-assert('排序：已激活在前', !s1Traits.some((t, i) => i > 0 && !s1Traits[i - 1].active && t.active));
-
-// ── 2. 构造数据：同名去重 / 纹章 / 多档位 ─────────────────────────────────
-console.log('\n2) 同名去重、转职纹章与多档位');
+// ── 1. 构造数据：同名去重 / 纹章 / 多档位 ─────────────────────────────────
+console.log('\n1) 同名去重、转职纹章与多档位');
 const season = {
   champions: [
     { id: 'a', name: '甲', cost: 1, traits: ['虚空', '斗士'] },
@@ -194,19 +170,14 @@ assert('已激活同档时人数多者优先', idxRanger >= 0 && idxRanger < idx
 traits = engine.calculateTraits(makeComp([{ slot: 0, champId: 'c', star: 1, items: [] }]), season);
 assert('未激活羁绊存在且排在已激活后', traits.length === 1 && !traits[0].active);
 
-// ── 3. 数据完整性 ─────────────────────────────────────────────────────────
-console.log('\n3) 生成数据完整性');
-assert('至少 5 个赛季', data.seasons.length >= 5, `实际 ${data.seasons.length}`);
+// ── 2. S19 金铲铲官方最新赛季（当前唯一赛季） ─────────────────────────────
+console.log('\n2) S19 官方最新赛季（当前唯一赛季）');
+const data = loadDefaultData();
+const s19 = data.seasons.find((s) => s.tag === 'S19');
+assert('默认数据只有 S19 一个赛季', data.seasons.length === 1 && data.seasons[0].tag === 'S19', `实际 ${data.seasons.map((s) => s.tag).join(',')}`);
 assert('每个赛季至少有 1 个弈子', data.seasons.every((s) => s.champions.length > 0));
 assert('每个赛季至少有 1 个羁绊', data.seasons.every((s) => s.traits.length > 0));
 assert('每个赛季至少有 1 件装备', data.seasons.every((s) => s.items.length > 0));
-assert('S12 有转职纹章', data.seasons.find((s) => s.id === 's12').items.some((i) => i.type === 'emblem'));
-assert('S10 有转职纹章', data.seasons.find((s) => s.id === 's10').items.some((i) => i.type === 'emblem'));
-assert('S1 示例包含装备', comp.units.some((u) => u.items.length >= 3));
-
-// ── 4. S19 金铲铲官方最新赛季 ─────────────────────────────────────────────
-console.log('\n4) S19 官方最新赛季');
-const s19 = data.seasons.find((s) => s.tag === 'S19');
 assert('存在 S19 棱彩音乐盛典', Boolean(s19) && s19.name === '棱彩音乐盛典');
 assert('S19 有至少 90 个弈子', s19 && s19.champions.length >= 90, s19 && `实际 ${s19.champions.length}`);
 assert('S19 有至少 40 个羁绊', s19 && s19.traits.length >= 40, s19 && `实际 ${s19.traits.length}`);
